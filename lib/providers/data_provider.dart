@@ -138,12 +138,19 @@ class DataProvider with ChangeNotifier {
     }
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final usersJson = prefs.getString('system_users') ?? '[]';
-      final List<dynamic> usersList = jsonDecode(usersJson);
-      _systemUsers = usersList.map((json) => SystemUser.fromJson(json as Map<String, dynamic>)).toList();
+      // 5. Load and enrich system users from API
+      await refreshUsuarios();
     } catch (e) {
-      debugPrint('Error loading system users: $e');
+      debugPrint('Error loading system users from API: $e');
+      // Fallback to cached data
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final usersJson = prefs.getString('system_users') ?? '[]';
+        final List<dynamic> usersList = jsonDecode(usersJson);
+        _systemUsers = usersList.map((json) => SystemUser.fromJson(json as Map<String, dynamic>)).toList();
+      } catch (err) {
+        debugPrint('Error loading cached system users: $err');
+      }
     }
 
     try {
@@ -682,25 +689,139 @@ class DataProvider with ChangeNotifier {
   // --- System User CRUD ---
 
   Future<void> addSystemUser(SystemUser user) async {
-    _systemUsers.add(user);
-    await _saveLocalCache();
-    notifyListeners();
+    try {
+      await ApiService.createUsuario(user);
+      await refreshUsuarios();
+    } catch (e) {
+      debugPrint('Error creating system user: $e');
+      rethrow;
+    }
   }
 
   Future<void> updateSystemUser(SystemUser user) async {
-    final index = _systemUsers.indexWhere((u) => u.id == user.id);
-    if (index != -1) {
-      _systemUsers[index] = user;
-      await _saveLocalCache();
-      notifyListeners();
+    try {
+      await ApiService.updateUsuario(user);
+      await refreshUsuarios();
+    } catch (e) {
+      debugPrint('Error updating system user: $e');
+      rethrow;
     }
   }
 
   Future<void> deleteSystemUser(String id) async {
-    _systemUsers.removeWhere((u) => u.id == id);
-    await _saveLocalCache();
-    notifyListeners();
+    try {
+      final user = _systemUsers.firstWhere((u) => u.id == id);
+      await ApiService.deleteUsuario(user.username);
+      await refreshUsuarios();
+    } catch (e) {
+      debugPrint('Error deleting system user: $e');
+      rethrow;
+    }
   }
+
+  Future<void> refreshUsuarios([String? cooperativa]) async {
+    try {
+      List<SystemUser> baseUsers = [];
+      if (cooperativa != null && cooperativa.isNotEmpty) {
+        try {
+          baseUsers = await ApiService.getUsuariosPorCooperativa(cooperativa);
+        } catch (e) {
+          debugPrint('Error getting usuarios por cooperativa $cooperativa: $e');
+        }
+      } else {
+        // Fetch for all cooperatives using their name
+        for (final coop in _cooperatives) {
+          try {
+            final coopUsers = await ApiService.getUsuariosPorCooperativa(coop.name);
+            baseUsers.addAll(coopUsers);
+          } catch (e) {
+            debugPrint('Error getting usuarios for ${coop.name}: $e');
+          }
+        }
+      }
+      
+      // Deduplicate base users by username
+      final Map<String, SystemUser> uniqueBaseUsers = {};
+      for (final u in baseUsers) {
+        uniqueBaseUsers[u.username] = u;
+      }
+      baseUsers = uniqueBaseUsers.values.toList();
+      
+      final List<SystemUser> enriched = [];
+
+      final prefs = await SharedPreferences.getInstance();
+      final usersJson = prefs.getString('system_users') ?? '[]';
+      final List<dynamic> localUsersList = jsonDecode(usersJson);
+      final Map<String, SystemUser> localUsersMap = {};
+      for (final json in localUsersList) {
+        try {
+          final u = SystemUser.fromJson(json as Map<String, dynamic>);
+          localUsersMap[u.username] = u;
+        } catch (_) {}
+      }
+
+      for (final u in baseUsers) {
+        SystemUser currentUser = u;
+        if (u.username.isNotEmpty) {
+          try {
+            final detailed = await ApiService.getUsuarioByUsername(u.username);
+            if (detailed != null) {
+              currentUser = detailed.copyWith(
+                cedula: detailed.cedula.isNotEmpty ? detailed.cedula : u.cedula,
+                cooperativaId: detailed.cooperativaId.isNotEmpty ? detailed.cooperativaId : u.cooperativaId,
+                nombre: detailed.nombre.isNotEmpty ? detailed.nombre : u.nombre,
+                apellido: detailed.apellido.isNotEmpty ? detailed.apellido : u.apellido,
+                correo: detailed.correo.isNotEmpty ? detailed.correo : u.correo,
+                rol: detailed.rol.isNotEmpty ? detailed.rol : u.rol,
+              );
+            }
+          } catch (e) {
+            debugPrint('Error fetching username detail for ${u.username}: $e');
+          }
+        }
+
+        // Recuperar cedula y cooperativaId de caché local si el API no los devolvió
+        if (currentUser.cedula.isEmpty || currentUser.cooperativaId.isEmpty) {
+          final local = localUsersMap[currentUser.username];
+          if (local != null) {
+            currentUser = currentUser.copyWith(
+              cedula: currentUser.cedula.isNotEmpty ? currentUser.cedula : local.cedula,
+              cooperativaId: currentUser.cooperativaId.isNotEmpty ? currentUser.cooperativaId : local.cooperativaId,
+              nombre: currentUser.nombre.isNotEmpty ? currentUser.nombre : local.nombre,
+              apellido: currentUser.apellido.isNotEmpty ? currentUser.apellido : local.apellido,
+              correo: currentUser.correo.isNotEmpty ? currentUser.correo : local.correo,
+            );
+          }
+        }
+
+        // Si tenemos cédula, cruzar con la lista de _drivers para datos actualizados y cooperativa
+        if (currentUser.cedula.isNotEmpty) {
+          final matchingDriver = _drivers.where((d) => d.id == currentUser.cedula).toList();
+          if (matchingDriver.isNotEmpty) {
+            final driver = matchingDriver.first;
+            currentUser = currentUser.copyWith(
+              nombre: currentUser.nombre.isNotEmpty ? currentUser.nombre : driver.name,
+              apellido: currentUser.apellido.isNotEmpty ? currentUser.apellido : driver.lastName,
+              correo: currentUser.correo.isNotEmpty ? currentUser.correo : driver.email,
+              cooperativaId: currentUser.cooperativaId.isNotEmpty ? currentUser.cooperativaId : driver.cooperativeId,
+            );
+          }
+        }
+
+        enriched.add(currentUser);
+      }
+
+      _systemUsers = enriched;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error refreshing usuarios: $e');
+    }
+  }
+
+  Future<SystemUser?> fetchUsuarioByUsername(String username) async {
+    return await ApiService.getUsuarioByUsername(username);
+  }
+
 
   // --- VIAJES CRUD ---
 

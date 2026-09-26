@@ -16,14 +16,14 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _cedulaController = TextEditingController();
+  final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _rememberMe = false;
   bool _isLoading = false;
 
   @override
   void dispose() {
-    _cedulaController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -38,7 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final authProvider = context.read<AuthProvider>();
     final success = await authProvider.login(
-      _cedulaController.text.trim(),
+      _usernameController.text.trim(),
       _passwordController.text,
       _rememberMe,
     );
@@ -48,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!success) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Cédula o contraseña incorrecta'),
+          content: Text('Usuario o contraseña incorrecta'),
           backgroundColor: Colors.red,
         ),
       );
@@ -117,18 +117,17 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 32),
                       TextFormField(
-                        controller: _cedulaController,
+                        controller: _usernameController,
                         decoration: InputDecoration(
-                          labelText: 'Cédula',
-                          prefixIcon: const Icon(Icons.badge),
+                          labelText: 'Usuario',
+                          prefixIcon: const Icon(Icons.person),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        keyboardType: TextInputType.number,
                         validator: (value) {
                           if (value == null || value.isEmpty) {
-                            return 'Por favor ingrese su cédula';
+                            return 'Por favor ingrese su usuario';
                           }
                           return null;
                         },

@@ -108,9 +108,49 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
     );
   }
 
+  /// Muestra un diálogo de confirmación y elimina al usuario.
+  Future<void> _handleDelete() async {
+    final dataProvider = context.read<DataProvider>();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Confirmar eliminación',
+            style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+        content: Text(
+            '¿Está seguro de eliminar al usuario "${_nameController.text} ${_lastNameController.text}"? Se desasignará de cualquier unidad.'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && widget.driver != null) {
+      setState(() => _isLoading = true);
+      await dataProvider.deleteDriver(widget.driver!.id);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Usuario eliminado')),
+      );
+    }
+  }
+
   /// Construye la interfaz del formulario con campos organizados por secciones.
-  /// El diseño separa la información del chofer, aplica validaciones visuales y
-  /// presenta un botón principal para guardar los cambios.
+  /// El diseño separa la información del usuario, aplica validaciones visuales y
+  /// presenta botones para guardar los cambios o eliminar al final si está en modo edición.
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.driver != null;
@@ -119,7 +159,7 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
       backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
         title: Text(
-          isEditing ? 'Editar Chofer' : 'Nuevo Chofer',
+          isEditing ? 'Editar Usuario' : 'Nuevo Usuario',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
         elevation: 0,
@@ -138,7 +178,7 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildSectionTitle(
-                        'Información del Chofer', Icons.person_outline),
+                        'Información del Usuario', Icons.person_outline),
                     const SizedBox(height: 12),
                     Card(
                       elevation: 0,
@@ -256,11 +296,34 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
                           : Text(
                               isEditing
                                   ? 'Guardar Cambios'
-                                  : 'Registrar Chofer',
+                                  : 'Registrar Usuario',
                               style: GoogleFonts.poppins(
                                   fontSize: 16, fontWeight: FontWeight.w600),
                             ),
                     ),
+                    if (isEditing) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: _isLoading ? null : _handleDelete,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red,
+                          side: const BorderSide(color: Colors.red),
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                        label: Text(
+                          'Eliminar Usuario',
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.red,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

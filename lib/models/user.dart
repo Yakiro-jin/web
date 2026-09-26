@@ -1,27 +1,23 @@
 class User {
-  final String id;
-  final String cedula;
-  final String password;
+  final String username;
+  final String token;
 
   User({
-    required this.id,
-    required this.cedula,
-    required this.password,
+    required this.username,
+    required this.token,
   });
 
   Map<String, dynamic> toJson() {
     return {
-      'id': id,
-      'cedula': cedula,
-      'password': password,
+      'username': username,
+      'token': token,
     };
   }
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
-      id: json['id'] as String,
-      cedula: json['cedula'] as String? ?? json['email'] as String? ?? '',
-      password: json['password'] as String,
+      username: json['username'] as String? ?? '',
+      token: json['token'] as String? ?? '',
     );
   }
 }

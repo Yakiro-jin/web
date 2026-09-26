@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 import '../../models/system_user.dart';
+import '../../models/driver.dart';
+import '../../models/cooperative.dart';
 import '../../providers/data_provider.dart';
 
 /// Formulario para crear o editar un usuario del sistema.
-/// Recopila datos personales, rol, correo y contraseña, permitiendo administrar
-/// los accesos del panel de gestión de forma centralizada.
+/// Permite seleccionar una persona registrada y una cooperativa,
+/// asignar un rol y contraseña al usuario.
 class UserFormScreen extends StatefulWidget {
   final SystemUser? user;
 
@@ -23,44 +24,62 @@ class UserFormScreen extends StatefulWidget {
 
 class _UserFormScreenState extends State<UserFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  late TextEditingController _nombreController;
-  late TextEditingController _apellidoController;
-  late TextEditingController _cedulaController;
-  late TextEditingController _correoController;
+  late TextEditingController _usernameController;
   late TextEditingController _passwordController;
-  String _selectedRol = 'Administrador';
+  String _selectedRol = 'Admin';
+  bool _statusActivo = true;
   bool _isLoading = false;
   bool _obscurePassword = true;
 
-  final List<String> _roles = ['Administrador', 'Fiscal', 'Chofer'];
+  Driver? _selectedPersona;
+  Cooperative? _selectedCooperativa;
+
+  final List<String> _roles = ['Admin', 'Fiscal', 'Chofer'];
+
+  bool get isEditing => widget.user != null;
 
   @override
   void initState() {
     super.initState();
-    _nombreController = TextEditingController(text: widget.user?.nombre ?? '');
-    _apellidoController =
-        TextEditingController(text: widget.user?.apellido ?? '');
-    _cedulaController = TextEditingController(text: widget.user?.cedula ?? '');
-    _correoController = TextEditingController(text: widget.user?.correo ?? '');
-    _passwordController =
-        TextEditingController(text: widget.user?.password ?? '');
-    if (widget.user != null && _roles.contains(widget.user!.rol)) {
+    _usernameController =
+        TextEditingController(text: widget.user?.username ?? '');
+    _passwordController = TextEditingController();
+
+    if (widget.user != null) {
       _selectedRol = widget.user!.rol;
+      _statusActivo = widget.user!.status;
+
+      // Pre-select persona and cooperativa based on existing user data
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final dataProvider = context.read<DataProvider>();
+        if (widget.user!.cedula.isNotEmpty) {
+          final match = dataProvider.drivers
+              .where((d) => d.id == widget.user!.cedula)
+              .toList();
+          if (match.isNotEmpty) {
+            setState(() => _selectedPersona = match.first);
+          }
+        }
+        if (widget.user!.cooperativaId.isNotEmpty) {
+          final match = dataProvider.cooperatives
+              .where((c) => c.id == widget.user!.cooperativaId)
+              .toList();
+          if (match.isNotEmpty) {
+            setState(() => _selectedCooperativa = match.first);
+          }
+        }
+      });
     }
   }
 
   @override
   void dispose() {
-    _nombreController.dispose();
-    _apellidoController.dispose();
-    _cedulaController.dispose();
-    _correoController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   /// Guarda un usuario nuevo o actualiza uno existente tras validar el formulario.
-  /// El método prepara el objeto de usuario y lo envía al provider para persistirlo.
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -68,56 +87,73 @@ class _UserFormScreenState extends State<UserFormScreen> {
 
     final dataProvider = context.read<DataProvider>();
 
-    final nombre = _nombreController.text.trim();
-    final apellido = _apellidoController.text.trim();
-    final cedula = _cedulaController.text.trim();
-    final correo = _correoController.text.trim();
-    final password =
-        _passwordController.text.isNotEmpty ? _passwordController.text : '123';
+    try {
+      final username = _usernameController.text.trim();
+      final password = _passwordController.text.isNotEmpty
+          ? _passwordController.text
+          : '12345';
 
-    if (widget.user == null) {
-      // Create new
-      final newUser = SystemUser(
-        id: const Uuid().v4(),
-        nombre: nombre,
-        apellido: apellido,
-        cedula: cedula,
-        rol: _selectedRol,
-        correo: correo,
-        password: password,
+      if (isEditing) {
+        final updatedUser = SystemUser(
+          id: widget.user!.id,
+          username: widget.user!.username,
+          nombre: widget.user!.nombre,
+          apellido: widget.user!.apellido,
+          cedula: widget.user!.cedula,
+          rol: _selectedRol,
+          correo: widget.user!.correo,
+          password: password,
+          cooperativaId: widget.user!.cooperativaId,
+          status: _statusActivo,
+        );
+        await dataProvider.updateSystemUser(updatedUser);
+      } else {
+        final newUser = SystemUser(
+          id: '',
+          username: username,
+          nombre: _selectedPersona?.name ?? '',
+          apellido: _selectedPersona?.lastName ?? '',
+          cedula: _selectedPersona?.id ?? '',
+          rol: _selectedRol,
+          correo: _selectedPersona?.email ?? '',
+          password: password,
+          cooperativaId: _selectedCooperativa?.id ?? '',
+          status: _statusActivo,
+        );
+        await dataProvider.addSystemUser(newUser);
+      }
+
+      if (!mounted) return;
+
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isEditing
+              ? 'Usuario actualizado exitosamente'
+              : 'Usuario registrado exitosamente'),
+          backgroundColor: Colors.green.shade600,
+        ),
       );
-      await dataProvider.addSystemUser(newUser);
-    } else {
-      // Update existing
-      final updatedUser = SystemUser(
-        id: widget.user!.id,
-        nombre: nombre,
-        apellido: apellido,
-        cedula: cedula,
-        rol: _selectedRol,
-        correo: correo,
-        password: password,
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error: $e'),
+          backgroundColor: Colors.red.shade600,
+        ),
       );
-      await dataProvider.updateSystemUser(updatedUser);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
-
-    if (!mounted) return;
-
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(widget.user == null
-            ? 'Usuario registrado exitosamente'
-            : 'Usuario actualizado exitosamente'),
-      ),
-    );
   }
 
   /// Construye la interfaz del formulario de usuarios con campos claros y un botón de acción.
   /// Se organiza para capturar información básica del usuario y su rol dentro del sistema.
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.user != null;
+    final dataProvider = context.watch<DataProvider>();
+    final personas = dataProvider.drivers;
+    final cooperativas = dataProvider.cooperatives;
 
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
@@ -132,7 +168,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
       ),
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(vertical: 24.0, horizontal: 16.0),
+          padding:
+              const EdgeInsets.symmetric(vertical: 24.0, horizontal: 16.0),
           child: Container(
             constraints: const BoxConstraints(maxWidth: 600),
             child: Form(
@@ -153,45 +190,121 @@ class _UserFormScreenState extends State<UserFormScreen> {
                       padding: const EdgeInsets.all(24.0),
                       child: Column(
                         children: [
+                          // --- Seleccionar Persona ---
+                          if (!isEditing) ...[
+                            DropdownButtonFormField<Driver>(
+                              initialValue: _selectedPersona,
+                              decoration: InputDecoration(
+                                labelText: 'Seleccionar Persona',
+                                prefixIcon: const Icon(Icons.person_search,
+                                    size: 22, color: Color(0xFF1A1F2B)),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(
+                                      color: Colors.grey.shade300),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(
+                                      color: Colors.grey.shade300),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                              ),
+                              isExpanded: true,
+                              items: personas.map((persona) {
+                                return DropdownMenuItem<Driver>(
+                                  value: persona,
+                                  child: Text(
+                                    '${persona.name} ${persona.lastName} - CI: ${persona.id}',
+                                    style: GoogleFonts.poppins(fontSize: 14),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (val) {
+                                setState(() => _selectedPersona = val);
+                              },
+                              validator: (v) =>
+                                  v == null ? 'Seleccione una persona' : null,
+                            ),
+                            const SizedBox(height: 16),
+                          ] else ...[
+                            // Show read-only info for editing
+                            _buildTextField(
+                              controller: TextEditingController(
+                                  text:
+                                      '${widget.user!.nombre} ${widget.user!.apellido} - CI: ${widget.user!.cedula}'),
+                              label: 'Persona asignada',
+                              icon: Icons.person,
+                              enabled: false,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+
+                          // --- Seleccionar Cooperativa ---
+                          if (!isEditing) ...[
+                            DropdownButtonFormField<Cooperative>(
+                              initialValue: _selectedCooperativa,
+                              decoration: InputDecoration(
+                                labelText: 'Seleccionar Cooperativa',
+                                prefixIcon: const Icon(Icons.business,
+                                    size: 22, color: Color(0xFF1A1F2B)),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(
+                                      color: Colors.grey.shade300),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(
+                                      color: Colors.grey.shade300),
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                              ),
+                              isExpanded: true,
+                              items: cooperativas.map((coop) {
+                                return DropdownMenuItem<Cooperative>(
+                                  value: coop,
+                                  child: Text(
+                                    '${coop.name} (${coop.id})',
+                                    style: GoogleFonts.poppins(fontSize: 14),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (val) {
+                                setState(() => _selectedCooperativa = val);
+                              },
+                              validator: (v) => v == null
+                                  ? 'Seleccione una cooperativa'
+                                  : null,
+                            ),
+                            const SizedBox(height: 16),
+                          ] else ...[
+                            _buildTextField(
+                              controller: TextEditingController(
+                                  text: widget.user!.cooperativaId),
+                              label: 'Cooperativa asignada',
+                              icon: Icons.business,
+                              enabled: false,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+
+                          // --- Username ---
                           _buildTextField(
-                            controller: _nombreController,
-                            label: 'Nombre',
-                            icon: Icons.person,
-                            validator: (v) =>
-                                v?.isEmpty ?? true ? 'Campo requerido' : null,
-                          ),
-                          const SizedBox(height: 16),
-                          _buildTextField(
-                            controller: _apellidoController,
-                            label: 'Apellido',
-                            icon: Icons.person_outline,
-                            validator: (v) =>
-                                v?.isEmpty ?? true ? 'Campo requerido' : null,
-                          ),
-                          const SizedBox(height: 16),
-                          _buildTextField(
-                            controller: _cedulaController,
-                            label: 'Cédula de identidad',
-                            icon: Icons.badge_outlined,
+                            controller: _usernameController,
+                            label: 'Nombre de Usuario (username)',
+                            icon: Icons.account_circle,
                             enabled: !isEditing,
                             validator: (v) =>
                                 v?.isEmpty ?? true ? 'Campo requerido' : null,
                           ),
                           const SizedBox(height: 16),
-                          _buildTextField(
-                            controller: _correoController,
-                            label: 'Correo Electrónico',
-                            icon: Icons.email,
-                            keyboardType: TextInputType.emailAddress,
-                            validator: (v) {
-                              if (v == null || v.isEmpty) {
-                                return 'Campo requerido';
-                              }
-                              if (!v.contains('@')) return 'Email inválido';
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 16),
+
+                          // --- Rol ---
                           DropdownButtonFormField<String>(
                             initialValue: _selectedRol,
                             decoration: InputDecoration(
@@ -214,7 +327,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
                             items: _roles.map((rol) {
                               return DropdownMenuItem(
                                 value: rol,
-                                child: Text(rol, style: GoogleFonts.poppins()),
+                                child:
+                                    Text(rol, style: GoogleFonts.poppins()),
                               );
                             }).toList(),
                             onChanged: (val) {
@@ -226,11 +340,44 @@ class _UserFormScreenState extends State<UserFormScreen> {
                             },
                           ),
                           const SizedBox(height: 16),
+
+                          // --- Status ---
+                          SwitchListTile(
+                            title: Text(
+                              'Estado del usuario',
+                              style: GoogleFonts.poppins(fontSize: 14),
+                            ),
+                            subtitle: Text(
+                              _statusActivo ? 'Activo' : 'Inactivo',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: _statusActivo
+                                    ? Colors.green.shade700
+                                    : Colors.red.shade700,
+                              ),
+                            ),
+                            value: _statusActivo,
+                            activeTrackColor: const Color(0xFF1A1F2B),
+                            onChanged: (val) {
+                              setState(() => _statusActivo = val);
+                            },
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side:
+                                  BorderSide(color: Colors.grey.shade300),
+                            ),
+                            tileColor: Colors.white,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // --- Contraseña ---
                           TextFormField(
                             controller: _passwordController,
                             obscureText: _obscurePassword,
                             decoration: InputDecoration(
-                              labelText: 'Contraseña (por defecto 123)',
+                              labelText: isEditing
+                                  ? 'Nueva contraseña (dejar vacío para no cambiar)'
+                                  : 'Contraseña (por defecto 12345)',
                               prefixIcon: const Icon(Icons.lock_outline,
                                   size: 22, color: Color(0xFF1A1F2B)),
                               suffixIcon: IconButton(
@@ -284,7 +431,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
                                 strokeWidth: 2, color: Colors.white),
                           )
                         : Text(
-                            isEditing ? 'Guardar Cambios' : 'Registrar Usuario',
+                            isEditing
+                                ? 'Guardar Cambios'
+                                : 'Registrar Usuario',
                             style: GoogleFonts.poppins(
                                 fontSize: 16, fontWeight: FontWeight.w600),
                           ),

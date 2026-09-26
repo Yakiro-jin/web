@@ -7,6 +7,7 @@ import '../../models/driver.dart';
 import '../../models/route.dart';
 import '../../providers/data_provider.dart';
 
+
 /// Formulario para crear o editar una unidad de transporte.
 /// Permite registrar la placa, el modelo, el color, el año de fabricación y luego
 /// gestionar la asignación de choferes y rutas desde la misma pantalla.
@@ -150,7 +151,23 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
   /// Permite seleccionar uno y asignarlo a la unidad de transporte desde la misma vista.
   void _showDriverSelectionDialog(
       BuildContext context, DataProvider dataProvider) {
-    final drivers = dataProvider.getDriversByCooperative(widget.cooperativeId);
+    final cooperative = dataProvider.cooperatives.firstWhere((c) => c.id == widget.cooperativeId);
+    final choferes = dataProvider.systemUsers.where((u) {
+      bool belongsToCoop = false;
+      if (u.cooperativaId.isNotEmpty) {
+        if (u.cooperativaId.toLowerCase() == cooperative.id.toLowerCase() ||
+            u.cooperativaId.toLowerCase() == cooperative.name.toLowerCase()) {
+          belongsToCoop = true;
+        }
+      }
+      if (!belongsToCoop && u.cedula.isNotEmpty) {
+        final personas = dataProvider.drivers.where((d) => d.id == u.cedula).toList();
+        if (personas.isNotEmpty) {
+          belongsToCoop = personas.first.cooperativeId == cooperative.id;
+        }
+      }
+      return belongsToCoop && u.rol.toLowerCase() == 'chofer';
+    }).toList();
 
     showDialog(
       context: context,
@@ -165,7 +182,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           content: SizedBox(
             width: double.maxFinite,
-            child: drivers.isEmpty
+            child: choferes.isEmpty
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -173,7 +190,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                           size: 48, color: Colors.grey),
                       const SizedBox(height: 16),
                       Text(
-                        'No hay choferes registrados en esta cooperativa.',
+                        'No hay usuarios con rol "chofer" en esta cooperativa.',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.poppins(color: Colors.grey.shade600),
                       ),
@@ -181,16 +198,18 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                   )
                 : ListView.builder(
                     shrinkWrap: true,
-                    itemCount: drivers.length,
+                    itemCount: choferes.length,
                     itemBuilder: (context, index) {
-                      final driver = drivers[index];
+                      final chofer = choferes[index];
 
                       // Buscamos la versión más actualizada de la unidad desde el dataProvider reactivo
                       final currentUnitState = dataProvider.units.firstWhere(
                         (u) => u.id == widget.unit!.id,
                         orElse: () => widget.unit!,
                       );
-                      final isCurrent = currentUnitState.driverId == driver.id;
+                      // Since we store SystemUser.id or SystemUser.username, let's use id. 
+                      // (Wait, driverId in unit currently expects id of driver. Let's use SystemUser id for now)
+                      final isCurrent = currentUnitState.driverId == chofer.id;
 
                       return ListTile(
                         leading: CircleAvatar(
@@ -205,26 +224,26 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                           ),
                         ),
                         title: Text(
-                          '${driver.name} ${driver.lastName}',
+                          chofer.nombre.isNotEmpty ? '${chofer.nombre} ${chofer.apellido}' : chofer.username,
                           style: GoogleFonts.poppins(
                             fontWeight:
                                 isCurrent ? FontWeight.bold : FontWeight.normal,
                           ),
                         ),
-                        subtitle: Text('Telf: ${driver.phone}'),
+                        subtitle: Text(chofer.correo.isNotEmpty ? chofer.correo : 'Sin correo'),
                         trailing: isCurrent
                             ? const Icon(Icons.check_circle,
                                 color: Colors.green)
                             : null,
                         onTap: () {
-                          // Asignamos el chofer a la unidad usando el provider
+                          // Asignamos el chofer (SystemUser.id) a la unidad
                           dataProvider.assignDriverToUnit(
-                              widget.unit!.id, driver.id);
+                              widget.unit!.id, chofer.id);
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                                 content:
-                                    Text('Chofer ${driver.name} asignado')),
+                                    Text('Usuario chofer asignado')),
                           );
                         },
                       );
@@ -316,33 +335,12 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                           dataProvider.assignRouteToUnit(
                               widget.unit!.id, route.id);
 
-                          // --- Crear Viaje al asignar ruta a unidad ---
-                          final ahora = DateTime.now();
-                          final fechaFinalPrueba =
-                              ahora.add(const Duration(days: 36159));
-                          double lat = 10.4806;
-                          double lng = -66.9036;
-                          if (route.stops.isNotEmpty) {
-                            lat = route.stops.first.latitude;
-                            lng = route.stops.first.longitude;
-                          }
-                          await dataProvider.createViaje(
-                            fechaInicio: ahora,
-                            fechaFinal: fechaFinalPrueba,
-                            lactitud: lat,
-                            longitud: lng,
-                            idVehiculo: widget.unit!.plate,
-                            idRuta: route.id,
-                            idUser: 1,
-                            incidenciaId: null,
-                          );
-
                           if (!ctx.mounted || !context.mounted) return;
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                                 content: Text(
-                                    'Unidad asignada a ruta y viaje creado')),
+                                    'Unidad asignada a ruta')),
                           );
                         },
                       );
@@ -738,6 +736,82 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                       ),
                     ],
                     const SizedBox(height: 32),
+                    // New Create Viaje button
+                    if (isEditing)
+                      Consumer<DataProvider>(
+                        builder: (context, dp, _) {
+                          final currentUnitState = dp.units.firstWhere(
+                            (u) => u.id == widget.unit!.id,
+                            orElse: () => widget.unit!,
+                          );
+                          
+                          final hasDriverAndRoute = currentUnitState.driverId != null && 
+                                                    currentUnitState.routeId != null;
+
+                          if (!hasDriverAndRoute) return const SizedBox.shrink();
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.play_circle_fill),
+                                label: const Text('Iniciar Nuevo Viaje'),
+                                onPressed: () async {
+                                  final route = dp.routes.firstWhere(
+                                    (r) => r.id == currentUnitState.routeId,
+                                    orElse: () => TransportRoute(id: '', name: '', description: '', fare: 0, origin: '', destination: '', cooperativeId: '', stops: [], createdAt: DateTime.now()),
+                                  );
+                                  
+                                  final ahora = DateTime.now();
+                                  final fechaFinalPrueba = ahora.add(const Duration(days: 36159));
+                                  double lat = 10.4806;
+                                  double lng = -66.9036;
+                                  if (route.stops.isNotEmpty) {
+                                    lat = route.stops.first.latitude;
+                                    lng = route.stops.first.longitude;
+                                  }
+
+                                  // user_id is the chofer id (SystemUser.id) stored in driverId
+                                  int userId = int.tryParse(currentUnitState.driverId!) ?? 1;
+
+                                  try {
+                                    await dp.createViaje(
+                                      fechaInicio: ahora,
+                                      fechaFinal: fechaFinalPrueba,
+                                      lactitud: lat,
+                                      longitud: lng,
+                                      idVehiculo: currentUnitState.plate,
+                                      idRuta: currentUnitState.routeId!,
+                                      idUser: userId,
+                                      incidenciaId: null,
+                                    );
+
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Viaje creado exitosamente', style: TextStyle(color: Colors.white)), backgroundColor: Colors.green),
+                                    );
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Error al crear el viaje: $e', style: const TextStyle(color: Colors.white)), backgroundColor: Colors.red),
+                                    );
+                                  }
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green.shade600,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 18),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  elevation: 2,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                          );
+                        }
+                      ),
                     // Botón principal para Guardar/Actualizar los detalles del bus
                     ElevatedButton(
                       onPressed: _isLoading ? null : _handleSave,

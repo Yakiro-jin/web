@@ -7,14 +7,51 @@ import '../models/route.dart';
 import '../models/transport_unit.dart';
 import '../models/driver.dart';
 import '../models/viaje.dart';
+import '../models/system_user.dart';
+
 
 class ApiService {
   static final http.Client _client = http.Client();
+  static String? _token;
+
+  static void setToken(String? token) {
+    _token = token;
+  }
 
   static Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        if (_token != null) 'Authorization': 'Bearer $_token',
       };
+
+  // --- AUTH ENDPOINTS ---
+
+  /// POST /auth/login
+  static Future<Map<String, dynamic>> login(String username, String password) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/auth/login');
+    debugPrint('POST: $url');
+    final body = jsonEncode({
+      'username': username,
+      'password': password,
+    });
+    debugPrint('Body: $body');
+    try {
+      final response = await _client.post(url, headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      }, body: body);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        return decoded;
+      } else {
+        throw Exception('Login failed: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Error during login: $e');
+      rethrow;
+    }
+  }
 
   // --- COOPERATIVE ENDPOINTS ---
 
@@ -545,6 +582,142 @@ class ApiService {
       }
     } catch (e) {
       debugPrint('Error updating viaje: $e');
+      rethrow;
+    }
+  }
+
+  // --- USUARIOS ENDPOINTS ---
+
+  static Future<List<SystemUser>> getUsuariosPorCooperativa(String cooperativa) async {
+    final encodedCoop = Uri.encodeComponent(cooperativa);
+    final url = Uri.parse('${ApiConfig.baseUrl}/usuarios/Obtener-usuarios-cooperativa/$encodedCoop');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        List<dynamic> list = [];
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map && decoded.containsKey('control')) {
+          final control = decoded['control'];
+          if (control is List) {
+            list = control;
+          }
+        }
+        return list.map((json) => SystemUser.fromJson(Map<String, dynamic>.from(json as Map))).toList();
+      } else if (response.statusCode == 404) {
+        return [];
+      }
+      throw Exception('Failed to load usuarios de cooperativa: ${response.statusCode}');
+    } catch (e) {
+      debugPrint('Error getting usuarios por cooperativa: $e');
+      rethrow;
+    }
+  }
+
+  static Future<SystemUser?> getUsuarioByUsername(String username) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/usuarios/Obtener-usuario-username/$username');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) {
+          if (decoded.containsKey('control')) {
+            final control = decoded['control'];
+            if (control is Map) {
+              return SystemUser.fromJson(Map<String, dynamic>.from(control));
+            } else if (control is List && control.isNotEmpty) {
+              return SystemUser.fromJson(Map<String, dynamic>.from(control.first as Map));
+            }
+          }
+          return SystemUser.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('Error getting usuario by username: $e');
+      return null;
+    }
+  }
+
+  static Future<SystemUser> createUsuario(SystemUser user) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/usuarios/Crear-usuario');
+    debugPrint('POST: $url');
+    try {
+      final body = jsonEncode({
+        'username': user.username,
+        'contrasena': user.password,
+        'rol': user.rol,
+        'status': user.status,
+        'cedula_id': user.cedula,
+        'cooperativa_id': user.cooperativaId,
+      });
+      debugPrint('Body: $body');
+      final response = await _client.post(
+        url,
+        headers: _headers,
+        body: body,
+      );
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded.containsKey('control')) {
+          return SystemUser.fromJson(decoded['control']);
+        }
+        return user;
+      }
+      throw Exception('Failed to create usuario: ${response.body}');
+    } catch (e) {
+      debugPrint('Error creating usuario: $e');
+      rethrow;
+    }
+  }
+
+  static Future<SystemUser> updateUsuario(SystemUser user) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/usuarios/Actualizar-usuario/${user.username}');
+    debugPrint('PATCH: $url');
+    try {
+      final body = jsonEncode({
+        'rol': user.rol,
+        'status': user.status,
+        if (user.password.isNotEmpty) 'contrasena': user.password,
+      });
+      debugPrint('Body: $body');
+      final response = await _client.patch(
+        url,
+        headers: _headers,
+        body: body,
+      );
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded.containsKey('control')) {
+          return SystemUser.fromJson(decoded['control']);
+        }
+        return user;
+      }
+      throw Exception('Failed to update usuario: ${response.body}');
+    } catch (e) {
+      debugPrint('Error updating usuario: $e');
+      rethrow;
+    }
+  }
+
+  static Future<void> deleteUsuario(String username) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/usuarios/Eliminar-usuario/$username');
+    debugPrint('DELETE: $url');
+    try {
+      final response = await _client.delete(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode != 200) {
+        throw Exception('Failed to delete usuario: ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error deleting usuario: $e');
       rethrow;
     }
   }

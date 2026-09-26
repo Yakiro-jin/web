@@ -1,3 +1,3 @@
 class ApiConfig {
-  static String baseUrl = 'https://raw-rastrebus.pagekite.me';
+  static String baseUrl = 'http://192.168.100.100:3000';
 }

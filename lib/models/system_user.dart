@@ -1,63 +1,117 @@
 class SystemUser {
   final String id;
+  final String username;
   final String nombre;
   final String apellido;
   final String cedula;
   final String rol;
   final String correo;
   final String password;
+  final String cooperativaId;
+  final bool status;
 
   SystemUser({
     required this.id,
+    required this.username,
     required this.nombre,
     required this.apellido,
     required this.cedula,
     required this.rol,
     required this.correo,
     required this.password,
+    required this.cooperativaId,
+    required this.status,
   });
 
   SystemUser copyWith({
     String? id,
+    String? username,
     String? nombre,
     String? apellido,
     String? cedula,
     String? rol,
     String? correo,
     String? password,
+    String? cooperativaId,
+    bool? status,
   }) {
     return SystemUser(
       id: id ?? this.id,
+      username: username ?? this.username,
       nombre: nombre ?? this.nombre,
       apellido: apellido ?? this.apellido,
       cedula: cedula ?? this.cedula,
       rol: rol ?? this.rol,
       correo: correo ?? this.correo,
       password: password ?? this.password,
+      cooperativaId: cooperativaId ?? this.cooperativaId,
+      status: status ?? this.status,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'username': username,
       'nombre': nombre,
       'apellido': apellido,
       'cedula': cedula,
       'rol': rol,
       'correo': correo,
       'password': password,
+      'cooperativaId': cooperativaId,
+      'status': status,
     };
   }
 
   factory SystemUser.fromJson(Map<String, dynamic> json) {
+    // Extract nested relation objects if present
+    String extractedCedula = '';
+    String extractedNombre = '';
+    String extractedApellido = '';
+    String extractedCorreo = '';
+    if (json['cedula_id'] != null) {
+      if (json['cedula_id'] is Map) {
+        extractedCedula = (json['cedula_id']['cedula'] ?? '').toString();
+        extractedNombre = (json['cedula_id']['nombre'] ?? '').toString();
+        extractedApellido = (json['cedula_id']['apellido'] ?? '').toString();
+        extractedCorreo = (json['cedula_id']['email'] ?? '').toString();
+      } else {
+        extractedCedula = json['cedula_id'].toString();
+      }
+    }
+
+    String extractedCoop = '';
+    if (json['cooperativa_id'] != null) {
+      if (json['cooperativa_id'] is Map) {
+        extractedCoop = (json['cooperativa_id']['rif_cooperativa'] ?? '').toString();
+      } else {
+        extractedCoop = json['cooperativa_id'].toString();
+      }
+    } else if (json['cooperativa_rif'] != null) {
+      extractedCoop = json['cooperativa_rif'].toString();
+    } else if (json['cooperativa_nombre'] != null) {
+      extractedCoop = json['cooperativa_nombre'].toString();
+    }
+
+    final nombreVal = extractedNombre.isNotEmpty 
+        ? extractedNombre 
+        : (json['persona_nombre'] ?? json['nombre'] ?? '').toString();
+    final apellidoVal = extractedApellido.isNotEmpty 
+        ? extractedApellido 
+        : (json['persona_apellido'] ?? json['apellido'] ?? '').toString();
+
     return SystemUser(
-      id: json['id'] as String? ?? '',
-      nombre: json['nombre'] as String? ?? '',
-      apellido: json['apellido'] as String? ?? '',
-      cedula: json['cedula'] as String? ?? '',
-      rol: json['rol'] as String? ?? '',
-      correo: json['correo'] as String? ?? '',
-      password: json['password'] as String? ?? '',
+      id: (json['user_id'] ?? json['id'] ?? '').toString(),
+      username: (json['username'] ?? '').toString(),
+      nombre: nombreVal,
+      apellido: apellidoVal,
+      cedula: extractedCedula.isNotEmpty ? extractedCedula : (json['cedula'] ?? '').toString(),
+      rol: (json['rol'] ?? '').toString(),
+      correo: extractedCorreo.isNotEmpty ? extractedCorreo : (json['correo'] ?? '').toString(),
+      password: (json['password'] ?? json['contrasena'] ?? '').toString(),
+      cooperativaId: extractedCoop.isNotEmpty ? extractedCoop : (json['cooperativaId'] ?? '').toString(),
+      status: json['status'] is bool ? json['status'] as bool : true,
     );
   }
 }
