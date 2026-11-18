@@ -3,13 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../models/system_user.dart';
-import '../../models/driver.dart';
 import '../../models/cooperative.dart';
 import '../../providers/data_provider.dart';
 
 /// Formulario para crear o editar un usuario del sistema.
-/// Permite seleccionar una persona registrada y una cooperativa,
-/// asignar un rol y contraseña al usuario.
+/// Al crear, los datos de persona se ingresan directamente en el formulario.
+/// Al editar, se muestran los datos personales como solo lectura y se permite
+/// modificar rol, estado y contraseña.
 class UserFormScreen extends StatefulWidget {
   final SystemUser? user;
 
@@ -26,15 +26,23 @@ class _UserFormScreenState extends State<UserFormScreen> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _usernameController;
   late TextEditingController _passwordController;
+
+  // Campos de persona (para creación)
+  late TextEditingController _nombreController;
+  late TextEditingController _apellidoController;
+  late TextEditingController _cedulaController;
+  late TextEditingController _emailController;
+  late TextEditingController _telefonoController;
+  late TextEditingController _edadController;
+
   String _selectedRol = 'Admin';
   bool _statusActivo = true;
   bool _isLoading = false;
   bool _obscurePassword = true;
 
-  Driver? _selectedPersona;
   Cooperative? _selectedCooperativa;
 
-  final List<String> _roles = ['Admin', 'Fiscal', 'Chofer'];
+  final List<String> _roles = ['Admin', 'Fiscal', 'Conductor'];
 
   bool get isEditing => widget.user != null;
 
@@ -45,27 +53,45 @@ class _UserFormScreenState extends State<UserFormScreen> {
         TextEditingController(text: widget.user?.username ?? '');
     _passwordController = TextEditingController();
 
+    // Inicializar controladores de persona
+    _nombreController =
+        TextEditingController(text: widget.user?.nombre ?? '');
+    _apellidoController =
+        TextEditingController(text: widget.user?.apellido ?? '');
+    _cedulaController =
+        TextEditingController(text: widget.user?.cedula ?? '');
+    _emailController =
+        TextEditingController(text: widget.user?.correo ?? '');
+    _telefonoController = TextEditingController();
+    _edadController = TextEditingController();
+
     if (widget.user != null) {
       _selectedRol = widget.user!.rol;
       _statusActivo = widget.user!.status;
 
-      // Pre-select persona and cooperativa based on existing user data
+      // Pre-select cooperativa based on existing user data
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final dataProvider = context.read<DataProvider>();
-        if (widget.user!.cedula.isNotEmpty) {
-          final match = dataProvider.drivers
-              .where((d) => d.id == widget.user!.cedula)
-              .toList();
-          if (match.isNotEmpty) {
-            setState(() => _selectedPersona = match.first);
-          }
-        }
         if (widget.user!.cooperativaId.isNotEmpty) {
           final match = dataProvider.cooperatives
-              .where((c) => c.id == widget.user!.cooperativaId)
+              .where((c) =>
+                  c.id == widget.user!.cooperativaId ||
+                  c.name == widget.user!.cooperativaId)
               .toList();
           if (match.isNotEmpty) {
             setState(() => _selectedCooperativa = match.first);
+          }
+        }
+
+        // Si hay cédula, buscar datos adicionales de la persona
+        if (widget.user!.cedula.isNotEmpty) {
+          final matchingDrivers = dataProvider.drivers
+              .where((d) => d.id == widget.user!.cedula)
+              .toList();
+          if (matchingDrivers.isNotEmpty) {
+            final driver = matchingDrivers.first;
+            _telefonoController.text = driver.phone;
+            _edadController.text = driver.age > 0 ? driver.age.toString() : '';
           }
         }
       });
@@ -76,10 +102,17 @@ class _UserFormScreenState extends State<UserFormScreen> {
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _nombreController.dispose();
+    _apellidoController.dispose();
+    _cedulaController.dispose();
+    _emailController.dispose();
+    _telefonoController.dispose();
+    _edadController.dispose();
     super.dispose();
   }
 
   /// Guarda un usuario nuevo o actualiza uno existente tras validar el formulario.
+  /// Al crear, primero registra la persona y luego crea el usuario.
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -97,25 +130,45 @@ class _UserFormScreenState extends State<UserFormScreen> {
         final updatedUser = SystemUser(
           id: widget.user!.id,
           username: widget.user!.username,
-          nombre: widget.user!.nombre,
-          apellido: widget.user!.apellido,
+          nombre: _nombreController.text.trim(),
+          apellido: _apellidoController.text.trim(),
           cedula: widget.user!.cedula,
           rol: _selectedRol,
-          correo: widget.user!.correo,
+          correo: _emailController.text.trim(),
           password: password,
           cooperativaId: widget.user!.cooperativaId,
           status: _statusActivo,
         );
         await dataProvider.updateSystemUser(updatedUser);
       } else {
+        // Crear persona y usuario juntos
+        final cedula = _cedulaController.text.trim();
+        final nombre = _nombreController.text.trim();
+        final apellido = _apellidoController.text.trim();
+        final email = _emailController.text.trim();
+        final telefono = _telefonoController.text.trim();
+        final edad = int.tryParse(_edadController.text.trim()) ?? 0;
+
+        // Primero registrar la persona
+        await dataProvider.addDriver(
+          id: cedula,
+          name: nombre,
+          lastName: apellido,
+          email: email,
+          phone: telefono,
+          age: edad,
+          cooperativeId: _selectedCooperativa?.id ?? '',
+        );
+
+        // Luego crear el usuario asociado a esa persona
         final newUser = SystemUser(
           id: '',
           username: username,
-          nombre: _selectedPersona?.name ?? '',
-          apellido: _selectedPersona?.lastName ?? '',
-          cedula: _selectedPersona?.id ?? '',
+          nombre: nombre,
+          apellido: apellido,
+          cedula: cedula,
           rol: _selectedRol,
-          correo: _selectedPersona?.email ?? '',
+          correo: email,
           password: password,
           cooperativaId: _selectedCooperativa?.id ?? '',
           status: _statusActivo,
@@ -152,7 +205,6 @@ class _UserFormScreenState extends State<UserFormScreen> {
   @override
   Widget build(BuildContext context) {
     final dataProvider = context.watch<DataProvider>();
-    final personas = dataProvider.drivers;
     final cooperativas = dataProvider.cooperatives;
 
     return Scaffold(
@@ -177,6 +229,95 @@ class _UserFormScreenState extends State<UserFormScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // ===== SECCIÓN: DATOS DE LA PERSONA =====
+                  _buildSectionTitle(
+                      'Datos de la Persona', Icons.person_outline),
+                  const SizedBox(height: 16),
+                  Card(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: Colors.grey.shade200),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        children: [
+                          // Nombre
+                          _buildTextField(
+                            controller: _nombreController,
+                            label: 'Nombre',
+                            icon: Icons.person,
+                            enabled: !isEditing,
+                            validator: (v) =>
+                                v?.isEmpty ?? true ? 'Campo requerido' : null,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Apellido
+                          _buildTextField(
+                            controller: _apellidoController,
+                            label: 'Apellido',
+                            icon: Icons.person_outline,
+                            enabled: !isEditing,
+                            validator: (v) =>
+                                v?.isEmpty ?? true ? 'Campo requerido' : null,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Cédula
+                          _buildTextField(
+                            controller: _cedulaController,
+                            label: 'Cédula de Identidad',
+                            icon: Icons.badge_outlined,
+                            enabled: !isEditing,
+                            keyboardType: TextInputType.number,
+                            formatters: [
+                              FilteringTextInputFormatter.digitsOnly
+                            ],
+                            validator: (v) =>
+                                v?.isEmpty ?? true ? 'Campo requerido' : null,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Email
+                          _buildTextField(
+                            controller: _emailController,
+                            label: 'Correo Electrónico',
+                            icon: Icons.email_outlined,
+                            enabled: !isEditing,
+                            keyboardType: TextInputType.emailAddress,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Teléfono
+                          _buildTextField(
+                            controller: _telefonoController,
+                            label: 'Teléfono',
+                            icon: Icons.phone_outlined,
+                            enabled: !isEditing,
+                            keyboardType: TextInputType.phone,
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Edad
+                          _buildTextField(
+                            controller: _edadController,
+                            label: 'Edad',
+                            icon: Icons.cake_outlined,
+                            enabled: !isEditing,
+                            keyboardType: TextInputType.number,
+                            formatters: [
+                              FilteringTextInputFormatter.digitsOnly
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // ===== SECCIÓN: DATOS DEL USUARIO =====
                   _buildSectionTitle(
                       'Información del Usuario', Icons.person_add_alt_1),
                   const SizedBox(height: 16),
@@ -190,62 +331,10 @@ class _UserFormScreenState extends State<UserFormScreen> {
                       padding: const EdgeInsets.all(24.0),
                       child: Column(
                         children: [
-                          // --- Seleccionar Persona ---
-                          if (!isEditing) ...[
-                            DropdownButtonFormField<Driver>(
-                              initialValue: _selectedPersona,
-                              decoration: InputDecoration(
-                                labelText: 'Seleccionar Persona',
-                                prefixIcon: const Icon(Icons.person_search,
-                                    size: 22, color: Color(0xFF1A1F2B)),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                      color: Colors.grey.shade300),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                      color: Colors.grey.shade300),
-                                ),
-                                filled: true,
-                                fillColor: Colors.white,
-                              ),
-                              isExpanded: true,
-                              items: personas.map((persona) {
-                                return DropdownMenuItem<Driver>(
-                                  value: persona,
-                                  child: Text(
-                                    '${persona.name} ${persona.lastName} - CI: ${persona.id}',
-                                    style: GoogleFonts.poppins(fontSize: 14),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: (val) {
-                                setState(() => _selectedPersona = val);
-                              },
-                              validator: (v) =>
-                                  v == null ? 'Seleccione una persona' : null,
-                            ),
-                            const SizedBox(height: 16),
-                          ] else ...[
-                            // Show read-only info for editing
-                            _buildTextField(
-                              controller: TextEditingController(
-                                  text:
-                                      '${widget.user!.nombre} ${widget.user!.apellido} - CI: ${widget.user!.cedula}'),
-                              label: 'Persona asignada',
-                              icon: Icons.person,
-                              enabled: false,
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-
                           // --- Seleccionar Cooperativa ---
                           if (!isEditing) ...[
                             DropdownButtonFormField<Cooperative>(
-                              initialValue: _selectedCooperativa,
+                              value: _selectedCooperativa,
                               decoration: InputDecoration(
                                 labelText: 'Seleccionar Cooperativa',
                                 prefixIcon: const Icon(Icons.business,
@@ -299,14 +388,21 @@ class _UserFormScreenState extends State<UserFormScreen> {
                             label: 'Nombre de Usuario (username)',
                             icon: Icons.account_circle,
                             enabled: !isEditing,
-                            validator: (v) =>
-                                v?.isEmpty ?? true ? 'Campo requerido' : null,
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) {
+                                return 'Campo requerido';
+                              }
+                              if (v.trim().length < 5) {
+                                return 'El nombre de usuario debe tener al menos 5 caracteres';
+                              }
+                              return null;
+                            },
                           ),
                           const SizedBox(height: 16),
 
                           // --- Rol ---
                           DropdownButtonFormField<String>(
-                            initialValue: _selectedRol,
+                            value: _selectedRol,
                             decoration: InputDecoration(
                               labelText: 'Rol',
                               prefixIcon: const Icon(Icons.security,

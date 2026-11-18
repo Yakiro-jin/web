@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -6,11 +6,13 @@ import '../../models/transport_unit.dart';
 import '../../models/driver.dart';
 import '../../models/route.dart';
 import '../../providers/data_provider.dart';
+import '../../models/cooperative.dart';
+import '../viajes/viaje_create_dialog.dart';
 
 
 /// Formulario para crear o editar una unidad de transporte.
 /// Permite registrar la placa, el modelo, el color, el año de fabricación y luego
-/// gestionar la asignación de choferes y rutas desde la misma pantalla.
+/// gestionar la asignación de conductores y rutas desde la misma pantalla.
 class TransportUnitFormScreen extends StatefulWidget {
   final String cooperativeId;
   final TransportUnit? unit;
@@ -147,26 +149,13 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
     );
   }
 
-  /// Muestra un diálogo con los choferes registrados en la cooperativa actual.
+  /// Muestra un diálogo con los conductores registrados en la cooperativa actual.
   /// Permite seleccionar uno y asignarlo a la unidad de transporte desde la misma vista.
   void _showDriverSelectionDialog(
       BuildContext context, DataProvider dataProvider) {
-    final cooperative = dataProvider.cooperatives.firstWhere((c) => c.id == widget.cooperativeId);
-    final choferes = dataProvider.systemUsers.where((u) {
-      bool belongsToCoop = false;
-      if (u.cooperativaId.isNotEmpty) {
-        if (u.cooperativaId.toLowerCase() == cooperative.id.toLowerCase() ||
-            u.cooperativaId.toLowerCase() == cooperative.name.toLowerCase()) {
-          belongsToCoop = true;
-        }
-      }
-      if (!belongsToCoop && u.cedula.isNotEmpty) {
-        final personas = dataProvider.drivers.where((d) => d.id == u.cedula).toList();
-        if (personas.isNotEmpty) {
-          belongsToCoop = personas.first.cooperativeId == cooperative.id;
-        }
-      }
-      return belongsToCoop && u.rol.toLowerCase() == 'chofer';
+    // Los usuarios ya se obtienen por cooperativa desde el API, solo filtramos por rol
+    final conductores = dataProvider.systemUsers.where((u) {
+      return u.rol.toLowerCase() == 'conductor';
     }).toList();
 
     showDialog(
@@ -174,7 +163,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
       builder: (ctx) {
         return AlertDialog(
           title: Text(
-            'Asignar Chofer a Unidad ${widget.unit!.plate}',
+            'Asignar Conductor a Unidad ${widget.unit!.plate}',
             style:
                 GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18),
           ),
@@ -182,7 +171,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           content: SizedBox(
             width: double.maxFinite,
-            child: choferes.isEmpty
+            child: conductores.isEmpty
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -190,7 +179,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                           size: 48, color: Colors.grey),
                       const SizedBox(height: 16),
                       Text(
-                        'No hay usuarios con rol "chofer" en esta cooperativa.',
+                        'No hay usuarios con rol "conductor" en esta cooperativa.',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.poppins(color: Colors.grey.shade600),
                       ),
@@ -198,9 +187,9 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                   )
                 : ListView.builder(
                     shrinkWrap: true,
-                    itemCount: choferes.length,
+                    itemCount: conductores.length,
                     itemBuilder: (context, index) {
-                      final chofer = choferes[index];
+                      final conductor = conductores[index];
 
                       // Buscamos la versión más actualizada de la unidad desde el dataProvider reactivo
                       final currentUnitState = dataProvider.units.firstWhere(
@@ -209,7 +198,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                       );
                       // Since we store SystemUser.id or SystemUser.username, let's use id. 
                       // (Wait, driverId in unit currently expects id of driver. Let's use SystemUser id for now)
-                      final isCurrent = currentUnitState.driverId == chofer.id;
+                      final isCurrent = currentUnitState.driverId == conductor.id;
 
                       return ListTile(
                         leading: CircleAvatar(
@@ -224,26 +213,26 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                           ),
                         ),
                         title: Text(
-                          chofer.nombre.isNotEmpty ? '${chofer.nombre} ${chofer.apellido}' : chofer.username,
+                          conductor.nombre.isNotEmpty ? '${conductor.nombre} ${conductor.apellido}' : conductor.username,
                           style: GoogleFonts.poppins(
                             fontWeight:
                                 isCurrent ? FontWeight.bold : FontWeight.normal,
                           ),
                         ),
-                        subtitle: Text(chofer.correo.isNotEmpty ? chofer.correo : 'Sin correo'),
+                        subtitle: Text(conductor.correo.isNotEmpty ? conductor.correo : 'Sin correo'),
                         trailing: isCurrent
                             ? const Icon(Icons.check_circle,
                                 color: Colors.green)
                             : null,
                         onTap: () {
-                          // Asignamos el chofer (SystemUser.id) a la unidad
+                          // Asignamos el conductor (SystemUser.id) a la unidad
                           dataProvider.assignDriverToUnit(
-                              widget.unit!.id, chofer.id);
+                              widget.unit!.id, conductor.id);
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                                 content:
-                                    Text('Usuario chofer asignado')),
+                                    Text('Usuario conductor asignado')),
                           );
                         },
                       );
@@ -359,7 +348,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
   }
 
   /// Construye la vista completa de la unidad de transporte.
-  /// Incluye sus datos principales, la gestión de chofer asignado y la ruta relacionada,
+  /// Incluye sus datos principales, la gestión de conductor asignado y la ruta relacionada,
   /// ofreciendo una experiencia centralizada para administrar el vehículo.
   @override
   Widget build(BuildContext context) {
@@ -453,16 +442,16 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                         ),
                       ),
                     ),
-                    // Si estamos editando un bus/unidad existente, mostramos la sección para gestionar su chofer
+                    // Si estamos editando un bus/unidad existente, mostramos la sección para gestionar su conductor
                     if (isEditing) ...[
                       const SizedBox(height: 24),
-                      // Fila de cabecera para la sección de Chofer Asignado
+                      // Fila de cabecera para la sección de Conductor Asignado
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           _buildSectionTitle(
-                              'Chofer Asignado', Icons.person_outline),
-                          // Botón para asignar un chofer abriendo el diálogo de selección
+                              'Conductor Asignado', Icons.person_outline),
+                          // Botón para asignar un conductor abriendo el diálogo de selección
                           TextButton.icon(
                             onPressed: () => _showDriverSelectionDialog(
                                 context, dataProvider),
@@ -475,7 +464,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      // Builder reactivo para consultar el estado del chofer asignado a esta unidad
+                      // Builder reactivo para consultar el estado del conductor asignado a esta unidad
                       Builder(
                         builder: (context) {
                           // Obtenemos el estado actual del bus desde la lista reactiva de unidades en el DataProvider
@@ -484,7 +473,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                             orElse: () => widget.unit!,
                           );
 
-                          // Si no hay un chofer asignado, mostramos una advertencia visual bonita
+                          // Si no hay un conductor asignado, mostramos una advertencia visual bonita
                           if (currentUnit.driverId == null ||
                               currentUnit.driverId!.isEmpty) {
                             return Container(
@@ -500,7 +489,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                                       size: 40, color: Colors.grey.shade400),
                                   const SizedBox(height: 8),
                                   Text(
-                                    'Sin chofer asignado',
+                                    'Sin conductor asignado',
                                     style: TextStyle(
                                         color: Colors.red.shade400,
                                         fontSize: 14,
@@ -511,12 +500,16 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                             );
                           }
 
-                          // Si hay un chofer, buscamos sus detalles en la lista de choferes del provider
+                          // Buscamos primero en systemUsers (driverId = SystemUser.id)
+                          final assignedSysUser = dataProvider.systemUsers.where(
+                            (u) => u.id == currentUnit.driverId || u.username == currentUnit.driverId,
+                          ).toList();
+                          // Fallback a drivers (Persona) si no se encontró en systemUsers
                           final driver = dataProvider.drivers.firstWhere(
                             (d) => d.id == currentUnit.driverId,
                             orElse: () => Driver(
                               id: currentUnit.driverId!,
-                              name: 'Chofer',
+                              name: 'Conductor',
                               lastName: 'No Encontrado',
                               email: '',
                               phone: '',
@@ -525,8 +518,16 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                               createdAt: DateTime.now(),
                             ),
                           );
+                          final conductorNombre = assignedSysUser.isNotEmpty
+                            ? (assignedSysUser.first.nombre.isNotEmpty
+                                ? '${assignedSysUser.first.nombre} ${assignedSysUser.first.apellido}'.trim()
+                                : assignedSysUser.first.username)
+                            : '${driver.name} ${driver.lastName}'.trim();
+                          final conductorSubtitle = assignedSysUser.isNotEmpty
+                            ? (assignedSysUser.first.correo.isNotEmpty ? assignedSysUser.first.correo : assignedSysUser.first.username)
+                            : 'Telf: ${driver.phone}';
 
-                          // Mostramos la tarjeta del chofer asignado con opción de quitarlo
+                          // Mostramos la tarjeta del conductor asignado con opción de quitarlo
                           return Card(
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -540,17 +541,17 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                                     color: Colors.green.shade800),
                               ),
                               title: Text(
-                                '${driver.name} ${driver.lastName}',
+                                conductorNombre,
                                 style: GoogleFonts.poppins(
                                     fontWeight: FontWeight.w500),
                               ),
-                              subtitle: Text('Telf: ${driver.phone}'),
+                              subtitle: Text(conductorSubtitle),
                               trailing: IconButton(
                                 icon: const Icon(Icons.person_remove,
                                     color: Colors.red),
-                                tooltip: 'Quitar Chofer',
+                                tooltip: 'Quitar Conductor',
                                 onPressed: () {
-                                  // Diálogo de confirmación antes de desasignar al chofer del bus
+                                  // Diálogo de confirmación antes de desasignar al conductor del bus
                                   showDialog(
                                     context: context,
                                     builder: (ctx) => AlertDialog(
@@ -558,7 +559,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                                           style: GoogleFonts.poppins(
                                               fontWeight: FontWeight.bold)),
                                       content: Text(
-                                          '¿Está seguro de quitar al chofer "${driver.name}" de esta unidad?'),
+                                          '¿Está seguro de quitar al conductor "${driver.name}" de esta unidad?'),
                                       shape: RoundedRectangleBorder(
                                           borderRadius:
                                               BorderRadius.circular(16)),
@@ -570,7 +571,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                                         ),
                                         ElevatedButton(
                                           onPressed: () {
-                                            // Desasignamos al chofer pasando null como driverId
+                                            // Desasignamos al conductor pasando null como driverId
                                             dataProvider.assignDriverToUnit(
                                                 widget.unit!.id, null);
                                             Navigator.of(ctx).pop();
@@ -578,7 +579,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                                                 .showSnackBar(
                                               const SnackBar(
                                                   content: Text(
-                                                      'Chofer desasignado de la unidad')),
+                                                      'Conductor desasignado de la unidad')),
                                             );
                                           },
                                           style: ElevatedButton.styleFrom(
@@ -757,45 +758,22 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                                 icon: const Icon(Icons.play_circle_fill),
                                 label: const Text('Iniciar Nuevo Viaje'),
                                 onPressed: () async {
-                                  final route = dp.routes.firstWhere(
-                                    (r) => r.id == currentUnitState.routeId,
-                                    orElse: () => TransportRoute(id: '', name: '', description: '', fare: 0, origin: '', destination: '', cooperativeId: '', stops: [], createdAt: DateTime.now()),
+                                  final coop = dp.cooperatives.firstWhere(
+                                    (c) => c.id == widget.cooperativeId,
+                                    orElse: () => Cooperative(
+                                      id: widget.cooperativeId,
+                                      name: widget.cooperativeId,
+                                      description: '',
+                                      location: '',
+                                      schedule: '',
+                                      createdAt: DateTime.now(),
+                                    ),
                                   );
-                                  
-                                  final ahora = DateTime.now();
-                                  final fechaFinalPrueba = ahora.add(const Duration(days: 36159));
-                                  double lat = 10.4806;
-                                  double lng = -66.9036;
-                                  if (route.stops.isNotEmpty) {
-                                    lat = route.stops.first.latitude;
-                                    lng = route.stops.first.longitude;
-                                  }
-
-                                  // user_id is the chofer id (SystemUser.id) stored in driverId
-                                  int userId = int.tryParse(currentUnitState.driverId!) ?? 1;
-
-                                  try {
-                                    await dp.createViaje(
-                                      fechaInicio: ahora,
-                                      fechaFinal: fechaFinalPrueba,
-                                      lactitud: lat,
-                                      longitud: lng,
-                                      idVehiculo: currentUnitState.plate,
-                                      idRuta: currentUnitState.routeId!,
-                                      idUser: userId,
-                                      incidenciaId: null,
-                                    );
-
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Viaje creado exitosamente', style: TextStyle(color: Colors.white)), backgroundColor: Colors.green),
-                                    );
-                                  } catch (e) {
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Error al crear el viaje: $e', style: const TextStyle(color: Colors.white)), backgroundColor: Colors.red),
-                                    );
-                                  }
+                                  await ViajeCreateDialog.show(
+                                    context,
+                                    cooperative: coop,
+                                    initialVehiculoPlaca: currentUnitState.plate,
+                                  );
                                 },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.green.shade600,

@@ -1,0 +1,60 @@
+INFORME COMPLETO DEL PROYECTO: SISTEMA DE GESTIÓN DE COOPERATIVAS DE TRANSPORTE
+
+1. INTRODUCCIÓN
+El proyecto es una aplicación web desarrollada en Flutter (Dart) diseñada para la gestión integral de cooperativas de transporte. El sistema permite administrar de manera centralizada las diferentes entidades involucradas en la operación, tales como las propias cooperativas, rutas, vehículos, conductores, usuarios del sistema y los viajes realizados.
+
+2. ARQUITECTURA Y ESTRUCTURA DEL PROYECTO
+El proyecto sigue una arquitectura modular típica de Flutter, dividiendo la lógica en las siguientes capas:
+- Models (Modelos): Representan las estructuras de datos (entidades).
+- Services (Servicios): Encargados de la comunicación con la API REST del backend.
+- Providers (Proveedores): Manejan el estado de la aplicación utilizando el patrón Provider (gestión de autenticación y datos).
+- Screens (Pantallas): Interfaz de usuario (UI), dividida por módulos funcionales.
+- Config: Configuraciones globales como la URL base de la API.
+- Widgets: Componentes de UI reutilizables.
+
+3. MÓDULOS Y MODELOS DE DATOS
+El sistema está compuesto por los siguientes módulos principales, cada uno con su respectivo modelo de datos:
+- Cooperativa (cooperative.dart): Gestiona la información de las cooperativas (RIF, nombre, descripción, ubicación, horario).
+- Conductor / Persona (driver.dart): Información de los conductores asociados (Cédula, nombre, apellido, email, teléfono, edad).
+- Ruta / Destino (route.dart): Definición de los trayectos (Número de ruta, nombre, descripción, tarifa, origen, destino, cooperativa asociada).
+- Unidad de Transporte / Vehículo (transport_unit.dart): Registro de los vehículos (Placa, modelo, color, año de fabricación, cooperativa asociada).
+- Viaje (viaje.dart): Registro de las operaciones de transporte (Fecha de inicio y fin, latitud, longitud, usuario, vehículo, ruta, incidencias).
+- Usuario del Sistema (system_user.dart / user.dart): Control de acceso al sistema (Username, contraseña, rol, estado, cédula, cooperativa).
+
+4. PANTALLAS Y NAVEGACIÓN (SCREENS)
+La interfaz está segmentada en pantallas enfocadas a tareas específicas:
+- Auth / login_screen.dart: Pantalla de inicio de sesión donde los usuarios ingresan sus credenciales (usuario y contraseña) para acceder al sistema.
+- Cooperatives / home_screen.dart: Pantalla principal o Dashboard. Sirve como panel de control central donde se listan y gestionan las entidades.
+- Cooperatives / cooperative_form_screen.dart: Formulario para crear una nueva cooperativa o editar los datos de una existente.
+- Cooperatives / driver_form_screen.dart: Formulario para registrar y actualizar la información de los conductores.
+- Routes / route_detail_screen.dart: Pantalla para visualizar los detalles específicos de una ruta de transporte.
+- Routes / route_form_screen.dart: Formulario para la creación y edición de rutas.
+- Units / transport_unit_form_screen.dart: Formulario para registrar y actualizar los datos de los vehículos/unidades de transporte.
+- Users / user_form_screen.dart: Formulario para administrar las cuentas de los usuarios del sistema.
+
+5. GESTIÓN DE ESTADO (PROVIDERS)
+- AuthProvider (auth_provider.dart): Controla el estado de la sesión del usuario. Almacena el token de autenticación y los datos del usuario logueado, permitiendo restringir el acceso a las rutas de la aplicación.
+- DataProvider (data_provider.dart): Administra el estado global de los datos de la aplicación. Mantiene en memoria las listas de cooperativas, conductores, rutas, vehículos, viajes y usuarios. Se encarga de llamar a los servicios de la API y notificar a la UI cuando hay cambios (inserciones, actualizaciones, eliminaciones).
+
+6. SERVICIOS Y CONECTIVIDAD (api_service.dart)
+El archivo api_service.dart es el núcleo de la comunicación con el servidor (Backend). Implementa todas las peticiones HTTP (GET, POST, PATCH, DELETE) hacia los endpoints configurados:
+- Auth: POST /auth/login.
+- Cooperativas: CRUD completo (/cooperativa/cooperativas/...).
+- Rutas: CRUD completo (/rutas/destino/...).
+- Vehículos: CRUD completo (/vehiculos/vehiculo/...).
+- Personas (Conductores): CRUD completo (/personas/...).
+- Viajes: CRUD completo (/viajes/...).
+- Usuarios: CRUD completo (/usuarios/...).
+
+7. FUNCIONALIDADES COMPLETAS DEL SISTEMA
+El sistema en su conjunto ofrece las siguientes funcionalidades:
+- Autenticación Segura: Acceso validado mediante tokens JWT. El sistema identifica al usuario y su cooperativa asociada.
+- Gestión de Cooperativas (CRUD): Capacidad de listar todas las cooperativas, registrar nuevas, modificar su información (nombre, horario, ubicación) y eliminarlas.
+- Gestión de Vehículos (Flota): Registro de vehículos por placa, vinculación de estos a una cooperativa específica, actualización de características y baja de unidades.
+- Gestión de Personal (Conductores): Registro detallado de conductores con sus datos personales y de contacto.
+- Gestión de Rutas y Tarifas: Creación de rutas especificando origen y destino, estableciendo una tarifa y asignándolas a una cooperativa.
+- Control de Viajes: Registro operativo de los viajes realizados, incluyendo la unidad utilizada, la ruta cubierta, el usuario responsable de registrar el viaje, fechas, ubicaciones geográficas y posibles incidencias.
+- Administración de Usuarios: Creación de cuentas de usuario para el sistema, asignación de roles y control de estado (activo/inactivo).
+
+CONCLUSIÓN
+El proyecto es un sistema de administración robusto y estructurado para cooperativas de transporte. Utiliza Flutter para proveer una experiencia web interactiva, centralizando la gestión de los recursos físicos (vehículos, rutas), recursos humanos (conductores, usuarios) y operacionales (viajes) a través de una API REST.

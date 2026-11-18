@@ -1,10 +1,11 @@
 class Viaje {
   final int idViaje;
   final DateTime fechaInicio;
-  final DateTime fechaFinal;
+  final DateTime? fechaFinal;
   final double lactitud;
   final double longitud;
-  final int idUser;
+  final String username;
+  final int? idUser;
   final String idVehiculo;
   final String idRuta;
   final int? incidenciaId;
@@ -18,10 +19,11 @@ class Viaje {
   Viaje({
     required this.idViaje,
     required this.fechaInicio,
-    required this.fechaFinal,
+    this.fechaFinal,
     required this.lactitud,
     required this.longitud,
-    required this.idUser,
+    required this.username,
+    this.idUser,
     required this.idVehiculo,
     required this.idRuta,
     this.incidenciaId,
@@ -36,8 +38,16 @@ class Viaje {
   factory Viaje.fromJson(Map<String, dynamic> json) {
     // Nested objects (present in Obtener-viaje-Id)
     String? usuarioUsername;
+    int? parsedUserId;
     if (json['usuario'] != null && json['usuario'] is Map) {
       usuarioUsername = json['usuario']['username'] as String?;
+      if (json['usuario']['user_id'] != null) {
+        parsedUserId = int.tryParse(json['usuario']['user_id'].toString());
+      }
+    }
+
+    if (parsedUserId == null && json['id_user'] != null) {
+      parsedUserId = int.tryParse(json['id_user'].toString());
     }
 
     String? vehiculoPlaca;
@@ -52,6 +62,11 @@ class Viaje {
       rutaNombre = json['ruta']['nombre'] as String?;
     }
 
+    final parsedUsername = (json['username'] ??
+            usuarioUsername ??
+            (json['id_user'] != null ? json['id_user'].toString() : ''))
+        as String;
+
     return Viaje(
       idViaje: (json['id_viaje'] ?? 0) as int,
       fechaInicio: json['fecha_inicio'] != null
@@ -59,14 +74,15 @@ class Viaje {
           : DateTime.now(),
       fechaFinal: json['fecha_final'] != null
           ? DateTime.parse(json['fecha_final'] as String)
-          : DateTime.now().add(const Duration(days: 36159)), // ~99 años
+          : null,
       lactitud: ((json['lactitud'] ?? 0.0) as num).toDouble(),
       longitud: ((json['longitud'] ?? 0.0) as num).toDouble(),
-      idUser: (json['id_user'] ?? 1) as int,
+      username: parsedUsername,
+      idUser: parsedUserId,
       idVehiculo: (json['id_vehiculo'] ?? json['vehiculo']?['placa'] ?? '') as String,
       idRuta: (json['id_ruta'] ?? json['ruta']?['numero_ruta'] ?? '') as String,
       incidenciaId: json['incidencia_id'] as int?,
-      usuarioUsername: usuarioUsername,
+      usuarioUsername: usuarioUsername ?? (parsedUsername.isNotEmpty ? parsedUsername : null),
       vehiculoPlaca: vehiculoPlaca,
       rutaNumero: rutaNumero,
       rutaNombre: rutaNombre,
@@ -76,10 +92,11 @@ class Viaje {
   Map<String, dynamic> toJson() {
     return {
       'fecha_inicio': fechaInicio.toIso8601String(),
-      'fecha_final': fechaFinal.toIso8601String(),
+      'fecha_final': fechaFinal?.toIso8601String(),
       'lactitud': lactitud,
       'longitud': longitud,
-      'id_user': idUser,
+      'username': username,
+      if (idUser != null) 'id_user': idUser,
       'id_vehiculo': idVehiculo,
       'id_ruta': idRuta,
       'incidencia_id': incidenciaId,

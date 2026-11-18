@@ -7,7 +7,6 @@ import '../../models/cooperative.dart';
 import '../../models/system_user.dart';
 import '../../models/route.dart';
 import '../../models/viaje.dart';
-import '../../services/api_service.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/data_provider.dart';
@@ -18,9 +17,13 @@ import '../users/user_form_screen.dart';
 import 'cooperative_form_screen.dart';
 import 'driver_form_screen.dart';
 import '../units/transport_unit_form_screen.dart';
+import '../viajes/viajes_tab.dart';
+import '../viajes/viaje_create_dialog.dart';
+import '../routes/paradas_tab.dart';
+import '../routes/parada_form_dialog.dart';
 
 /// Pantalla principal del panel administrativo.
-/// Esta vista centraliza la gestión de cooperativas, rutas, buses, choferes y usuarios,
+/// Esta vista centraliza la gestión de cooperativas, rutas, buses, conductores y usuarios,
 /// además de mostrar un dashboard con viajes activos en un mapa.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -44,6 +47,31 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _activeTabIndex == 0) {
+        context.read<DataProvider>().startViajesPolling();
+      }
+    });
+  }
+
+  void _onTabChanged(int newIndex) {
+    if (_activeTabIndex != newIndex) {
+      setState(() {
+        _activeTabIndex = newIndex;
+        if (_tabController != null && _tabController!.index != newIndex) {
+          _tabController!.index = newIndex;
+        }
+      });
+      final dp = context.read<DataProvider>();
+      if (newIndex == 0) {
+        dp.startViajesPolling();
+      } else {
+        dp.stopViajesPolling();
+      }
+      if (newIndex == 6) {
+        dp.refreshPuntosControl();
+      }
+    }
   }
 
   /// Crea y configura el controlador de pestañas cuando la pantalla lo necesita.
@@ -51,13 +79,12 @@ class _HomeScreenState extends State<HomeScreen>
   /// el estado visual con el índice de la pestaña seleccionada.
   void _initTabController() {
     if (_tabController == null) {
-      _tabController = TabController(length: 5, vsync: this);
+      _tabController = TabController(length: 7, vsync: this);
       _tabController!.addListener(() {
         if (!mounted) return;
-        if (_tabController!.index != _activeTabIndex) {
-          setState(() {
-            _activeTabIndex = _tabController!.index;
-          });
+        if (!_tabController!.indexIsChanging &&
+            _tabController!.index != _activeTabIndex) {
+          _onTabChanged(_tabController!.index);
         }
       });
     }
@@ -66,13 +93,14 @@ class _HomeScreenState extends State<HomeScreen>
   /// Libera el controlador de pestañas y los recursos asociados al salir de la pantalla.
   @override
   void dispose() {
+    context.read<DataProvider>().stopViajesPolling();
     _tabController?.dispose();
     super.dispose();
   }
 
   /// Muestra un cuadro de confirmación antes de borrar una cooperativa.
   /// El mensaje incluye el nombre de la entidad y advierte que también se eliminarán
-  /// rutas, buses y choferes asociados a esa cooperativa.
+  /// rutas, buses y conductores asociados a esa cooperativa.
   void _showDeleteCooperativeDialog(
       BuildContext context, Cooperative cooperative) {
     showDialog(
@@ -80,7 +108,7 @@ class _HomeScreenState extends State<HomeScreen>
       builder: (ctx) => AlertDialog(
         title: const Text('Confirmar eliminación'),
         content: Text(
-            '¿Está seguro de eliminar la cooperativa "${cooperative.name}"? Esto también eliminará todas sus rutas, buses y choferes.'),
+            '¿Está seguro de eliminar la cooperativa "${cooperative.name}"? Esto también eliminará todas sus rutas, buses y conductores.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -429,10 +457,7 @@ class _HomeScreenState extends State<HomeScreen>
                 NavigationRail(
                   selectedIndex: _activeTabIndex,
                   onDestinationSelected: (int index) {
-                    setState(() {
-                      _activeTabIndex = index;
-                      _tabController?.index = index;
-                    });
+                    _onTabChanged(index);
                   },
                   labelType: NavigationRailLabelType.all,
                   backgroundColor: const Color(0xFF1A1F2B),
@@ -466,6 +491,14 @@ class _HomeScreenState extends State<HomeScreen>
                       icon: Icon(Icons.person_outline),
                       label: Text('Usuarios'),
                     ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.commute_outlined),
+                      label: Text('Viajes'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.place_outlined),
+                      label: Text('Paradas'),
+                    ),
                   ],
                 ),
                 const VerticalDivider(thickness: 1, width: 1),
@@ -483,6 +516,11 @@ class _HomeScreenState extends State<HomeScreen>
                             _buildBusesTab(dataProvider, activeCooperative),
                             _buildDriversTab(dataProvider, activeCooperative),
                             _buildUsersTab(dataProvider, activeCooperative),
+                            ViajesTab(
+                              cooperative: activeCooperative,
+                              onSwitchToDashboard: () => _onTabChanged(0),
+                            ),
+                            const ParadasTab(),
                           ],
                         ),
                       ),
@@ -599,6 +637,8 @@ class _HomeScreenState extends State<HomeScreen>
                 Tab(text: 'BUSES', icon: Icon(Icons.directions_bus_outlined)),
                 Tab(text: 'PERSONAS', icon: Icon(Icons.people_alt_outlined)),
                 Tab(text: 'USUARIOS', icon: Icon(Icons.person_outline)),
+                Tab(text: 'VIAJES', icon: Icon(Icons.commute_outlined)),
+                Tab(text: 'PARADAS', icon: Icon(Icons.place_outlined)),
               ],
             ),
           ),
@@ -610,6 +650,11 @@ class _HomeScreenState extends State<HomeScreen>
               _buildBusesTab(dataProvider, activeCooperative),
               _buildDriversTab(dataProvider, activeCooperative),
               _buildUsersTab(dataProvider, activeCooperative),
+              ViajesTab(
+                cooperative: activeCooperative,
+                onSwitchToDashboard: () => _onTabChanged(0),
+              ),
+              const ParadasTab(),
             ],
           ),
           floatingActionButton: _buildFAB(activeCooperative),
@@ -716,7 +761,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Construye la vista de buses o unidades de transporte.
-  /// Reúne las unidades de la cooperativa, resuelve el nombre del chofer asignado y
+  /// Reúne las unidades de la cooperativa, resuelve el nombre del conductor asignado y
   /// muestra una tarjeta por cada bus para permitir su edición o revisión rápida.
   Widget _buildBusesTab(DataProvider dataProvider, Cooperative cooperative) {
     final units = dataProvider.getUnitsByCooperative(cooperative.id);
@@ -743,7 +788,7 @@ class _HomeScreenState extends State<HomeScreen>
                     fontWeight: FontWeight.w600,
                     color: Colors.grey.shade700)),
             const SizedBox(height: 8),
-            Text('Registra un bus y asígnale un chofer',
+            Text('Registra un bus y asígnale un conductor',
                 style: GoogleFonts.poppins(
                     fontSize: 14, color: Colors.grey.shade500)),
           ],
@@ -752,14 +797,33 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     Widget buildUnitCard(dynamic unit) {
-      final matchingDrivers =
-          dataProvider.drivers.where((d) => d.id == unit.driverId);
-      final driverName = matchingDrivers.isNotEmpty
-          ? '${matchingDrivers.first.name} ${matchingDrivers.first.lastName}'
-          : null;
+      final activeViaje = dataProvider.getViajeByVehiculo(unit.plate);
+      
+      String? driverName;
+      String? routeName;
+      
+      if (activeViaje != null) {
+        driverName = activeViaje.usuarioUsername;
+        routeName = activeViaje.rutaNombre ?? activeViaje.rutaNumero;
+      }
+      
+      // Fallback a asignación local si no hay viaje o no vienen los datos en el viaje
+      if (driverName == null || driverName.isEmpty) {
+        final matchingDrivers =
+            dataProvider.drivers.where((d) => d.id == unit.driverId);
+        driverName = matchingDrivers.isNotEmpty
+            ? '${matchingDrivers.first.name} ${matchingDrivers.first.lastName}'
+            : null;
+      }
+      if (routeName == null || routeName.isEmpty) {
+        final matchingRoutes = dataProvider.routes.where((r) => r.id == unit.routeId);
+        routeName = matchingRoutes.isNotEmpty ? matchingRoutes.first.name : null;
+      }
+
       return TransportUnitCard(
         unit: unit,
         driverName: driverName,
+        routeName: routeName,
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -798,8 +862,8 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Construye la vista de choferes para la cooperativa activa.
-  /// Muestra una tarjeta con los datos personales del chofer y ofrece acciones de edición
+  /// Construye la vista de conductores para la cooperativa activa.
+  /// Muestra una tarjeta con los datos personales del conductor y ofrece acciones de edición
   /// o eliminación desde un menú contextual.
   Widget _buildDriversTab(DataProvider dataProvider, Cooperative cooperative) {
     final drivers = dataProvider.getDriversByCooperative(cooperative.id);
@@ -1014,8 +1078,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     Widget buildUserCard(SystemUser user) {
-      final cedula = user.cedula.isNotEmpty ? user.cedula : 'N/A';
-      final personaNombre = '${user.nombre} ${user.apellido}'.trim();
 
       return Card(
         elevation: 2,
@@ -1059,56 +1121,15 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 4.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.badge_outlined,
-                        size: 14, color: Colors.teal),
-                    const SizedBox(width: 4),
-                    Text('C.I. $cedula',
-                        style: TextStyle(
-                            color: Colors.teal.shade800,
-                            fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 12),
-                    const Icon(Icons.admin_panel_settings_outlined,
-                        size: 14, color: Colors.grey),
-                    const SizedBox(width: 4),
-                    Text(user.rol,
-                        style: TextStyle(
-                            color: Colors.grey.shade700,
-                            fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Icon(Icons.person_outline,
-                        size: 14, color: Colors.grey),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        personaNombre.isNotEmpty ? personaNombre : 'Persona no vinculada',
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
-                    ),
-                  ],
-                ),
-                if (user.correo.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.email_outlined,
-                          size: 14, color: Colors.grey),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(user.correo,
-                            style: TextStyle(color: Colors.grey.shade600)),
-                      ),
-                    ],
-                  ),
-                ],
+                const Icon(Icons.admin_panel_settings_outlined,
+                    size: 14, color: Colors.grey),
+                const SizedBox(width: 4),
+                Text(user.rol,
+                    style: TextStyle(
+                        color: Colors.grey.shade700,
+                        fontWeight: FontWeight.bold)),
               ],
             ),
           ),
@@ -1182,143 +1203,130 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Muestra un diálogo con los datos detallados del usuario y la persona asociada
-  /// consultando el endpoint /usuarios/Obtener-usuario-username/:username
   void _showUserDetailsDialog(BuildContext context, SystemUser user) {
     showDialog(
       context: context,
       builder: (ctx) {
-        return FutureBuilder<SystemUser?>(
-          future: ApiService.getUsuarioByUsername(user.username),
-          builder: (context, snapshot) {
-            final detailedUser = snapshot.data ?? user;
-            final isLoading = snapshot.connectionState == ConnectionState.waiting;
+        final detailedUser = user;
+        final nombreCompleto = '${detailedUser.nombre} ${detailedUser.apellido}'.trim();
+        final displayName = nombreCompleto.isNotEmpty ? nombreCompleto : detailedUser.username;
 
-            final nombreCompleto = '${detailedUser.nombre} ${detailedUser.apellido}'.trim();
-            final displayName = nombreCompleto.isNotEmpty ? nombreCompleto : detailedUser.username;
-
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-              title: Row(
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+          contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+          title: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: detailedUser.status ? Colors.teal.shade100 : Colors.red.shade100,
+                radius: 20,
+                child: Icon(
+                  Icons.person,
+                  color: detailedUser.status ? Colors.teal.shade800 : Colors.red.shade800,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18),
+                    ),
+                    Text(
+                      '@${detailedUser.username}',
+                      style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey.shade600),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: detailedUser.status ? Colors.green.shade50 : Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: detailedUser.status ? Colors.green.shade300 : Colors.red.shade300,
+                  ),
+                ),
+                child: Text(
+                  detailedUser.status ? 'Activo' : 'Inactivo',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: detailedUser.status ? Colors.green.shade700 : Colors.red.shade700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    backgroundColor: detailedUser.status ? Colors.teal.shade100 : Colors.red.shade100,
-                    radius: 20,
-                    child: Icon(
-                      Icons.person,
-                      color: detailedUser.status ? Colors.teal.shade800 : Colors.red.shade800,
-                      size: 22,
+                  const SizedBox(height: 8),
+                  Text(
+                    'INFORMACIÓN DEL USUARIO',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.0,
+                      color: Colors.teal.shade800,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          displayName,
-                          style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18),
-                        ),
-                        Text(
-                          '@${detailedUser.username}',
-                          style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey.shade600),
-                        ),
-                      ],
+                  const Divider(height: 12),
+                  _buildUserDetailRow(Icons.account_circle_outlined, 'Nombre de usuario', detailedUser.username),
+                  _buildUserDetailRow(Icons.badge_outlined, 'ID de usuario', detailedUser.id.isNotEmpty ? detailedUser.id : 'N/A'),
+                  _buildUserDetailRow(Icons.admin_panel_settings_outlined, 'Rol en el sistema', detailedUser.rol.isNotEmpty ? detailedUser.rol : 'Sin rol'),
+                  const SizedBox(height: 16),
+                  Text(
+                    'INFORMACIÓN PERSONAL',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.0,
+                      color: Colors.teal.shade800,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: detailedUser.status ? Colors.green.shade50 : Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: detailedUser.status ? Colors.green.shade300 : Colors.red.shade300,
-                      ),
-                    ),
-                    child: Text(
-                      detailedUser.status ? 'Activo' : 'Inactivo',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: detailedUser.status ? Colors.green.shade700 : Colors.red.shade700,
-                      ),
-                    ),
-                  ),
+                  const Divider(height: 12),
+                  _buildUserDetailRow(Icons.person_outline, 'Nombre', detailedUser.nombre.isNotEmpty ? detailedUser.nombre : 'No especificado'),
+                  _buildUserDetailRow(Icons.person_outline, 'Apellido', detailedUser.apellido.isNotEmpty ? detailedUser.apellido : 'No especificado'),
+                  _buildUserDetailRow(Icons.credit_card_outlined, 'Cédula de identidad', detailedUser.cedula.isNotEmpty ? detailedUser.cedula : 'N/A'),
+                  if (detailedUser.correo.isNotEmpty)
+                    _buildUserDetailRow(Icons.email_outlined, 'Correo electrónico', detailedUser.correo),
+                  if (detailedUser.cooperativaId.isNotEmpty)
+                    _buildUserDetailRow(Icons.business_outlined, 'Cooperativa', detailedUser.cooperativaId),
                 ],
               ),
-              content: SizedBox(
-                width: 480,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (isLoading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8.0),
-                          child: LinearProgressIndicator(),
-                        ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'INFORMACIÓN DEL USUARIO',
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.0,
-                          color: Colors.teal.shade800,
-                        ),
-                      ),
-                      const Divider(height: 12),
-                      _buildUserDetailRow(Icons.account_circle_outlined, 'Nombre de usuario', detailedUser.username),
-                      _buildUserDetailRow(Icons.badge_outlined, 'ID de usuario', detailedUser.id.isNotEmpty ? detailedUser.id : 'N/A'),
-                      _buildUserDetailRow(Icons.admin_panel_settings_outlined, 'Rol en el sistema', detailedUser.rol.isNotEmpty ? detailedUser.rol : 'Sin rol'),
-                      const SizedBox(height: 16),
-                      Text(
-                        'INFORMACIÓN PERSONAL',
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.0,
-                          color: Colors.teal.shade800,
-                        ),
-                      ),
-                      const Divider(height: 12),
-                      _buildUserDetailRow(Icons.person_outline, 'Nombre', detailedUser.nombre.isNotEmpty ? detailedUser.nombre : 'No especificado'),
-                      _buildUserDetailRow(Icons.person_outline, 'Apellido', detailedUser.apellido.isNotEmpty ? detailedUser.apellido : 'No especificado'),
-                      _buildUserDetailRow(Icons.credit_card_outlined, 'Cédula de identidad', detailedUser.cedula.isNotEmpty ? detailedUser.cedula : 'N/A'),
-                      if (detailedUser.correo.isNotEmpty)
-                        _buildUserDetailRow(Icons.email_outlined, 'Correo electrónico', detailedUser.correo),
-                      if (detailedUser.cooperativaId.isNotEmpty)
-                        _buildUserDetailRow(Icons.business_outlined, 'Cooperativa', detailedUser.cooperativaId),
-                    ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cerrar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => UserFormScreen(user: detailedUser),
                   ),
-                ),
+                );
+              },
+              icon: const Icon(Icons.edit, size: 16),
+              label: const Text('Editar'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal,
+                foregroundColor: Colors.white,
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Cerrar'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => UserFormScreen(user: detailedUser),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: const Text('Editar'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.teal,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ],
-            );
-          },
+            ),
+          ],
         );
       },
     );
@@ -1395,7 +1403,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Define el botón flotante según la pestaña activa.
-  /// Cada pestaña tiene un acción distinta: crear rutas, buses, choferes o usuarios.
+  /// Cada pestaña tiene un acción distinta: crear rutas, buses, conductores o usuarios.
   Widget? _buildFAB(Cooperative cooperative) {
     if (_activeTabIndex == 0) {
       return null;
@@ -1461,6 +1469,31 @@ class _HomeScreenState extends State<HomeScreen>
         foregroundColor: Colors.white,
         icon: const Icon(Icons.person_add_alt_1),
         label: const Text('Nuevo Usuario'),
+      );
+    } else if (_activeTabIndex == 5) {
+      return FloatingActionButton.extended(
+        key: const ValueKey('fab_viaje'),
+        onPressed: () {
+          ViajeCreateDialog.show(
+            context,
+            cooperative: cooperative,
+          );
+        },
+        backgroundColor: Colors.green.shade700,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('Nuevo Viaje'),
+      );
+    } else if (_activeTabIndex == 6) {
+      return FloatingActionButton.extended(
+        key: const ValueKey('fab_parada'),
+        onPressed: () {
+          ParadaFormDialog.show(context);
+        },
+        backgroundColor: Colors.deepPurple.shade700,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add_location_alt),
+        label: const Text('Nueva Parada'),
       );
     }
     return null;

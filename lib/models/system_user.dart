@@ -106,7 +106,7 @@ class SystemUser {
       username: (json['username'] ?? '').toString(),
       nombre: nombreVal,
       apellido: apellidoVal,
-      cedula: extractedCedula.isNotEmpty ? extractedCedula : (json['cedula'] ?? '').toString(),
+      cedula: extractedCedula.isNotEmpty ? extractedCedula : (json['persona_cedula'] ?? json['cedula'] ?? '').toString(),
       rol: (json['rol'] ?? '').toString(),
       correo: extractedCorreo.isNotEmpty ? extractedCorreo : (json['correo'] ?? '').toString(),
       password: (json['password'] ?? json['contrasena'] ?? '').toString(),

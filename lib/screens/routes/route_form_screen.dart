@@ -7,10 +7,12 @@ import 'package:geolocator/geolocator.dart';
 import '../../models/route.dart';
 import '../../models/transport_unit.dart';
 import '../../providers/data_provider.dart';
+import '../../services/api_service.dart';
 
 /// Formulario para crear o editar una ruta de transporte.
-/// Permite definir información básica, agregar paradas sobre un mapa, asignar
-/// unidades y guardar el recorrido completo con validaciones de negocio.
+/// Permite definir información básica, registrar la parada/punto de control
+/// sobre un mapa (llamando al endpoint de creación de punto de control),
+/// y guardar la ruta vinculando internamente dicho punto como id_origen.
 class RouteFormScreen extends StatefulWidget {
   final String cooperativeId;
   final TransportRoute? route;
@@ -32,12 +34,14 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
   late TextEditingController _descriptionController;
   late TextEditingController _fareController;
   late TextEditingController _originIdController;
-  late TextEditingController _destinationIdController;
+
   final List<RouteStop> _stops = [];
   bool _isLoading = false;
   final MapController _mapController = MapController();
-  LatLng _mapCenter = const LatLng(-0.1807, -78.4678); // Default to Quito
+  LatLng _mapCenter = const LatLng(11.0333, -63.8617); // La Asunción, Margarita, Nueva Esparta
   LatLng? _currentPosition;
+
+  bool get isEditing => widget.route != null;
 
   @override
   void initState() {
@@ -49,9 +53,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
     _fareController =
         TextEditingController(text: widget.route?.fare.toString() ?? '');
     _originIdController =
-        TextEditingController(text: widget.route?.originId?.toString() ?? '1');
-    _destinationIdController = TextEditingController(
-        text: widget.route?.destinationId?.toString() ?? '2');
+        TextEditingController(text: widget.route?.originId?.toString() ?? '');
 
     if (widget.route != null) {
       _stops.addAll(widget.route!.stops);
@@ -63,8 +65,6 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
   }
 
   /// Intenta obtener la ubicación actual del dispositivo para centrar el mapa.
-  /// Si el permiso de geolocalización no está disponible, la vista conserva
-  /// la posición por defecto y sigue funcionando normalmente.
   Future<void> _getCurrentLocation() async {
     bool serviceEnabled;
     LocationPermission permission;
@@ -102,69 +102,241 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
     _descriptionController.dispose();
     _fareController.dispose();
     _originIdController.dispose();
-    _destinationIdController.dispose();
     super.dispose();
   }
 
-  /// Abre un diálogo para capturar el nombre de una parada nueva.
-  /// Se utiliza al tocar el mapa, permitiendo que el usuario registre puntos de referencia.
+  /// Abre un popup al tocar el mapa para crear un punto de control / parada
+  /// en /puntos-control/punto-controles/crear con nombre, descripción, ubicación, lactitud y longitud.
   void _addStopAt(LatLng point) {
+    final formKeyDialog = GlobalKey<FormState>();
+    final nameController = TextEditingController();
+    final descriptionController = TextEditingController();
+    final locationController = TextEditingController(
+      text:
+          'Lat: ${point.latitude.toStringAsFixed(4)}, Lng: ${point.longitude.toStringAsFixed(4)}',
+    );
+    bool isSubmittingDialog = false;
+
     showDialog(
       context: context,
-      builder: (context) {
-        final nameController = TextEditingController();
-        return AlertDialog(
-          title: Text('Nombre de la Parada',
-              style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-          content: TextField(
-            controller: nameController,
-            decoration: const InputDecoration(
-              hintText: 'Ej: Terminal Terrestre',
-              labelText: 'Nombre',
-            ),
-            autofocus: true,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (nameController.text.trim().isNotEmpty) {
-                  setState(() {
-                    _stops.add(RouteStop(
-                      name: nameController.text.trim(),
-                      latitude: point.latitude,
-                      longitude: point.longitude,
-                    ));
-                  });
-                  Navigator.pop(context);
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.green.shade700,
-                foregroundColor: Colors.white,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
               ),
-              child: const Text('Agregar'),
-            ),
-          ],
+              title: Row(
+                children: [
+                  Icon(Icons.add_location_alt, color: Colors.green.shade700),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Nueva Parada (Punto de Control)',
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 400,
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKeyDialog,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextFormField(
+                          controller: nameController,
+                          decoration: InputDecoration(
+                            labelText: 'Nombre',
+                            hintText: 'Ej: Peaje Norte',
+                            prefixIcon: const Icon(Icons.bookmark_outline),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          validator: (v) => v == null || v.trim().isEmpty
+                              ? 'Requerido'
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: descriptionController,
+                          decoration: InputDecoration(
+                            labelText: 'Descripción',
+                            hintText:
+                                'Ej: Punto de control ubicado en el peaje',
+                            prefixIcon: const Icon(Icons.description_outlined),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          validator: (v) => v == null || v.trim().isEmpty
+                              ? 'Requerido'
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: locationController,
+                          decoration: InputDecoration(
+                            labelText: 'Ubicación',
+                            hintText: 'Ej: Km 45 Autopista Norte',
+                            prefixIcon: const Icon(Icons.place_outlined),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          validator: (v) => v == null || v.trim().isEmpty
+                              ? 'Requerido'
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                initialValue: point.latitude.toStringAsFixed(6),
+                                enabled: false,
+                                decoration: InputDecoration(
+                                  labelText: 'Latitud',
+                                  prefixIcon:
+                                      const Icon(Icons.my_location, size: 18),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  filled: true,
+                                  fillColor: Colors.grey.shade100,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextFormField(
+                                initialValue:
+                                    point.longitude.toStringAsFixed(6),
+                                enabled: false,
+                                decoration: InputDecoration(
+                                  labelText: 'Longitud',
+                                  prefixIcon:
+                                      const Icon(Icons.my_location, size: 18),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  filled: true,
+                                  fillColor: Colors.grey.shade100,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed:
+                      isSubmittingDialog ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmittingDialog
+                      ? null
+                      : () async {
+                          if (!formKeyDialog.currentState!.validate()) return;
+                          setDialogState(() => isSubmittingDialog = true);
+
+                          try {
+                            // Se registra el punto de control en el endpoint
+                            final punto = await ApiService.createPuntoControl(
+                              nombre: nameController.text.trim(),
+                              descripcion: descriptionController.text.trim(),
+                              ubicacion: locationController.text.trim(),
+                              lactitud: point.latitude,
+                              longitud: point.longitude,
+                            );
+
+                            if (!mounted) return;
+
+                            setState(() {
+                              _stops.add(RouteStop(
+                                name: punto.nombre,
+                                latitude: punto.lactitud,
+                                longitude: punto.longitud,
+                              ));
+                              // Si es la primera o actual parada, se asigna como id_origen
+                              if (_originIdController.text.isEmpty ||
+                                  _stops.length == 1) {
+                                _originIdController.text = punto.id.toString();
+                              }
+                            });
+
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                    'Parada "${punto.nombre}" creada (ID: ${punto.id})'),
+                                backgroundColor: Colors.green.shade700,
+                              ),
+                            );
+                          } catch (e) {
+                            setDialogState(() => isSubmittingDialog = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content:
+                                    Text('Error al crear punto de control: $e'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: isSubmittingDialog
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Crear Parada'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
   }
 
   /// Guarda la ruta y sus paradas después de validar el formulario.
-  /// El proceso crea una nueva ruta o actualiza una existente en el provider.
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final originId = int.tryParse(_originIdController.text.trim());
+    if (originId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Debes registrar al menos una parada en el mapa para asignar el id_origen.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
 
     final dataProvider = context.read<DataProvider>();
     final fare = int.parse(_fareController.text.trim());
-    final originId = int.tryParse(_originIdController.text.trim());
-    final destinationId = int.tryParse(_destinationIdController.text.trim());
 
     if (widget.route == null) {
       await dataProvider.addRoute(
@@ -174,7 +346,6 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
         fare: fare,
         cooperativeId: widget.cooperativeId,
         originId: originId,
-        destinationId: destinationId,
         stops: _stops,
       );
     } else {
@@ -185,7 +356,6 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
         fare: fare,
         cooperativeId: widget.cooperativeId,
         originId: originId,
-        destinationId: destinationId,
         stops: _stops,
       );
     }
@@ -205,7 +375,6 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
   }
 
   /// Muestra una confirmación antes de eliminar una ruta.
-  /// También informa que las unidades asignadas dejarán de estar relacionadas con ese recorrido.
   void _showDeleteRouteDialog(BuildContext context, DataProvider dataProvider) {
     showDialog(
       context: context,
@@ -242,7 +411,6 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
   }
 
   /// Abre un diálogo para asignar una unidad disponible a la ruta actual.
-  /// Al asignarla, además crea un viaje inicial para iniciar el seguimiento del recorrido.
   void _showAssignUnitDialog(BuildContext context, DataProvider dataProvider) {
     final allUnits = dataProvider.getUnitsByCooperative(widget.cooperativeId);
     final assignableUnits =
@@ -253,9 +421,8 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
       builder: (ctx) {
         return AlertDialog(
           title: Text(
-            'Asignar Unidad a Ruta',
-            style:
-                GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18),
+            'Asignar Unidad a la Ruta',
+            style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
           ),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -265,11 +432,11 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.bus_alert_rounded,
+                      const Icon(Icons.directions_bus_filled_outlined,
                           size: 48, color: Colors.grey),
                       const SizedBox(height: 16),
                       Text(
-                        'No hay otras unidades en la cooperativa para asignar.',
+                        'No hay unidades disponibles para asignar.',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.poppins(color: Colors.grey.shade600),
                       ),
@@ -280,31 +447,21 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                     itemCount: assignableUnits.length,
                     itemBuilder: (context, index) {
                       final unit = assignableUnits[index];
-                      final currentRouteName = unit.routeId != null
-                          ? dataProvider.routes
-                              .firstWhere(
-                                (r) => r.id == unit.routeId,
-                                orElse: () => widget.route!, // fallback
-                              )
-                              .name
-                          : 'Ninguna';
-
                       return ListTile(
                         leading: CircleAvatar(
                           backgroundColor: Colors.orange.shade100,
                           child: Icon(Icons.directions_bus,
                               color: Colors.orange.shade800),
                         ),
-                        title: Text('Unidad ${unit.unitNumber}',
-                            style: GoogleFonts.poppins(
-                                fontWeight: FontWeight.w600)),
-                        subtitle: Text(
-                            'Placa: ${unit.plate}\nRuta actual: $currentRouteName'),
-                        onTap: () async {
+                        title: Text(
+                          'Unidad ${unit.unitNumber}',
+                          style:
+                              GoogleFonts.poppins(fontWeight: FontWeight.w500),
+                        ),
+                        subtitle: Text('Placa: ${unit.plate}'),
+                        onTap: () {
                           dataProvider.assignRouteToUnit(
                               unit.id, widget.route!.id);
-
-                          if (!ctx.mounted || !context.mounted) return;
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -327,24 +484,35 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
     );
   }
 
-  /// Construye la vista completa del formulario de rutas.
-  /// Organiza los datos generales, el mapa interactivo para agregar paradas,
-  /// la lista de puntos registrados y los botones de acción del formulario.
   @override
   Widget build(BuildContext context) {
-    final dataProvider = Provider.of<DataProvider>(context);
-    final isEditing = widget.route != null;
+    final dataProvider = context.watch<DataProvider>();
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
         title: Text(
           isEditing ? 'Editar Ruta' : 'Nueva Ruta',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
         ),
+        backgroundColor: const Color(0xFF1A1F2B),
         elevation: 0,
-        backgroundColor: Colors.green.shade700,
-        foregroundColor: Colors.white,
+        actions: [
+          TextButton.icon(
+            onPressed: _isLoading ? null : _handleSave,
+            icon: const Icon(Icons.check, color: Colors.white),
+            label: Text(
+              'Guardar',
+              style: GoogleFonts.poppins(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -406,30 +574,14 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                   v?.isEmpty ?? true ? 'Campo requerido' : null,
                             ),
                             const SizedBox(height: 16),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildTextField(
-                                    controller: _originIdController,
-                                    label: 'ID Control Origen',
-                                    icon: Icons.location_on,
-                                    validator: (v) => v?.isEmpty ?? true
-                                        ? 'Campo requerido'
-                                        : null,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: _buildTextField(
-                                    controller: _destinationIdController,
-                                    label: 'ID Control Destino',
-                                    icon: Icons.flag,
-                                    validator: (v) => v?.isEmpty ?? true
-                                        ? 'Campo requerido'
-                                        : null,
-                                  ),
-                                ),
-                              ],
+                            _buildTextField(
+                              controller: _originIdController,
+                              label: 'ID Parada (origen_id)',
+                              icon: Icons.location_on,
+                              enabled: false,
+                              validator: (v) => v?.isEmpty ?? true
+                                  ? 'Toca el mapa para registrar la parada'
+                                  : null,
                             ),
                           ],
                         ),
@@ -440,7 +592,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                         'Paradas de la Ruta', Icons.map_outlined),
                     const SizedBox(height: 8),
                     Text(
-                      'Toca el mapa para agregar una parada',
+                      'Toca el mapa en la posición deseada para registrar una parada / punto de control',
                       style:
                           TextStyle(color: Colors.grey.shade600, fontSize: 13),
                     ),
@@ -598,8 +750,14 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                               trailing: IconButton(
                                 icon: const Icon(Icons.delete_outline,
                                     color: Colors.red),
-                                onPressed: () =>
-                                    setState(() => _stops.removeAt(index)),
+                                onPressed: () {
+                                  setState(() {
+                                    _stops.removeAt(index);
+                                    if (_stops.isEmpty) {
+                                      _originIdController.clear();
+                                    }
+                                  });
+                                },
                               ),
                             ),
                           );

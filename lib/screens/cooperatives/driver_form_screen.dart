@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import '../../models/driver.dart';
 import '../../providers/data_provider.dart';
 
-/// Formulario para registrar o editar un chofer asociado a una cooperativa.
+/// Formulario para registrar o editar un conductor asociado a una cooperativa.
 /// Recoge información personal, de contacto y de edad, y la envía al provider
 /// para que queden persistidos en la base de datos local o remota del sistema.
 class DriverFormScreen extends StatefulWidget {
@@ -56,7 +56,7 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
     super.dispose();
   }
 
-  /// Guarda los datos del chofer después de validar el formulario.
+  /// Guarda los datos del conductor después de validar el formulario.
   /// Dependiendo del modo de edición, crea un nuevo registro o actualiza uno existente.
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
@@ -102,8 +102,8 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(widget.driver == null
-            ? 'Chofer registrado exitosamente'
-            : 'Chofer actualizado exitosamente'),
+            ? 'Conductor registrado exitosamente'
+            : 'Conductor actualizado exitosamente'),
       ),
     );
   }

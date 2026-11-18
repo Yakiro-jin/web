@@ -3,13 +3,15 @@ import '../../models/transport_unit.dart';
 
 class TransportUnitCard extends StatelessWidget {
   final TransportUnit unit; // Modelo de datos que representa la unidad de transporte
-  final String? driverName; // Nombre completo del chofer asignado (puede ser nulo)
+  final String? driverName; // Nombre completo del conductor asignado (puede ser nulo)
+  final String? routeName; // Nombre de la ruta asignada (puede ser nulo)
   final VoidCallback onTap; // Callback que se ejecuta al presionar la tarjeta completa
 
   const TransportUnitCard({
     super.key,
     required this.unit,
     this.driverName,
+    this.routeName,
     required this.onTap, // onTap ahora es requerido para abrir la edición directamente
   });
 
@@ -87,7 +89,33 @@ class TransportUnitCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    // Fila con el Chofer Asignado
+                    // Fila con la Ruta Asignada
+                    Row(
+                      children: [
+                        Icon(Icons.route,
+                            size: 16, color: Colors.grey.shade600),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            (routeName != null && routeName!.isNotEmpty)
+                                ? routeName!
+                                : 'Sin ruta asignada',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: (routeName != null && routeName!.isNotEmpty)
+                                  ? Colors.orange.shade800
+                                  : Colors.red.shade400,
+                              fontWeight: (routeName != null && routeName!.isNotEmpty)
+                                  ? FontWeight.w500
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    // Fila con el Conductor Asignado
                     Row(
                       children: [
                         Icon(Icons.person,
@@ -97,7 +125,7 @@ class TransportUnitCard extends StatelessWidget {
                           child: Text(
                             (driverName != null && driverName!.isNotEmpty)
                                 ? driverName!
-                                : 'Sin chofer asignado',
+                                : 'Sin conductor asignado',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 14,

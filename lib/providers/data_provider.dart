@@ -8,6 +8,7 @@ import '../models/transport_unit.dart';
 import '../models/driver.dart';
 import '../models/system_user.dart';
 import '../models/viaje.dart';
+import '../models/punto_control.dart';
 import '../services/api_service.dart';
 
 class DataProvider with ChangeNotifier {
@@ -17,6 +18,7 @@ class DataProvider with ChangeNotifier {
   List<Driver> _drivers = [];
   List<SystemUser> _systemUsers = [];
   List<Viaje> _viajes = [];
+  List<PuntoControl> _puntosControl = [];
   bool _isLoading = false;
   Timer? _viajesPollingTimer;
 
@@ -26,6 +28,7 @@ class DataProvider with ChangeNotifier {
   List<Driver> get drivers => _drivers;
   List<SystemUser> get systemUsers => _systemUsers;
   List<Viaje> get viajes => _viajes;
+  List<PuntoControl> get puntosControl => _puntosControl;
   bool get isLoading => _isLoading;
 
   DataProvider() {
@@ -161,14 +164,31 @@ class DataProvider with ChangeNotifier {
       _viajes = [];
     }
 
+    try {
+      // 6. Cargar puntos de control / paradas desde API
+      _puntosControl = await ApiService.getPuntosControl();
+    } catch (e) {
+      debugPrint('Error loading puntos de control from API: $e');
+      _puntosControl = [];
+    }
+
     _isLoading = false;
     notifyListeners();
+  }
 
-    // Iniciar polling automático de viajes cada 10 segundos
+  /// Inicia el polling de viajes cada 10 segundos (para cuando se está viendo el Dashboard).
+  void startViajesPolling() {
     _viajesPollingTimer?.cancel();
+    _fetchViajesFromApi();
     _viajesPollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       _fetchViajesFromApi();
     });
+  }
+
+  /// Detiene el polling de viajes (cuando se sale del Dashboard o de la pantalla).
+  void stopViajesPolling() {
+    _viajesPollingTimer?.cancel();
+    _viajesPollingTimer = null;
   }
 
   /// Carga los viajes desde el API (lista básica + detalle en paralelo).
@@ -337,8 +357,8 @@ class DataProvider with ChangeNotifier {
       name: name,
       description: description,
       fare: fare,
-      origin: stops.isNotEmpty ? stops.first.name : 'Origen',
-      destination: stops.isNotEmpty ? stops.last.name : 'Destino',
+      origin: stops.isNotEmpty ? stops.first.name : 'Parada',
+      destination: '',
       originId: originId,
       destinationId: destinationId,
       cooperativeId: cooperativeId,
@@ -376,8 +396,8 @@ class DataProvider with ChangeNotifier {
       name: name,
       description: description,
       fare: fare,
-      origin: stops.isNotEmpty ? stops.first.name : 'Origen',
-      destination: stops.isNotEmpty ? stops.last.name : 'Destino',
+      origin: stops.isNotEmpty ? stops.first.name : 'Parada',
+      destination: '',
       originId: originId,
       destinationId: destinationId,
       cooperativeId: cooperativeId,
@@ -812,6 +832,7 @@ class DataProvider with ChangeNotifier {
       }
 
       _systemUsers = enriched;
+      await _saveLocalCache();
       notifyListeners();
     } catch (e) {
       debugPrint('Error refreshing usuarios: $e');
@@ -828,12 +849,12 @@ class DataProvider with ChangeNotifier {
   /// Crea un viaje en el API. Después recarga la lista de viajes desde la BD.
   Future<Viaje?> createViaje({
     required DateTime fechaInicio,
-    required DateTime fechaFinal,
+    DateTime? fechaFinal,
     required double lactitud,
     required double longitud,
     required String idVehiculo,
     required String idRuta,
-    int idUser = 1,
+    required String username,
     int? incidenciaId,
   }) async {
     try {
@@ -842,7 +863,7 @@ class DataProvider with ChangeNotifier {
         fechaFinal: fechaFinal,
         lactitud: lactitud,
         longitud: longitud,
-        idUser: idUser,
+        username: username,
         idVehiculo: idVehiculo,
         idRuta: idRuta,
         incidenciaId: incidenciaId,
@@ -909,6 +930,53 @@ class DataProvider with ChangeNotifier {
       );
     } catch (_) {
       return null;
+    }
+  }
+
+  // --- PUNTOS DE CONTROL / PARADAS CRUD ---
+
+  /// Recarga puntos de control desde el API
+  Future<void> refreshPuntosControl() async {
+    try {
+      _puntosControl = await ApiService.getPuntosControl();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error refreshing puntos de control: $e');
+    }
+  }
+
+  /// Crea un nuevo punto de control / parada
+  Future<PuntoControl> addPuntoControl({
+    required String nombre,
+    required String descripcion,
+    required String ubicacion,
+    required double lactitud,
+    required double longitud,
+  }) async {
+    try {
+      final punto = await ApiService.createPuntoControl(
+        nombre: nombre,
+        descripcion: descripcion,
+        ubicacion: ubicacion,
+        lactitud: lactitud,
+        longitud: longitud,
+      );
+      await refreshPuntosControl();
+      return punto;
+    } catch (e) {
+      debugPrint('Error adding punto de control: $e');
+      rethrow;
+    }
+  }
+
+  /// Elimina un punto de control / parada por su nombre
+  Future<void> deletePuntoControl(String nombre) async {
+    try {
+      await ApiService.deletePuntoControl(nombre);
+      await refreshPuntosControl();
+    } catch (e) {
+      debugPrint('Error deleting punto de control: $e');
+      rethrow;
     }
   }
 }

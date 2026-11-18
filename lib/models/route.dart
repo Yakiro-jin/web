@@ -31,10 +31,10 @@ class TransportRoute {
   final String name; // maps to nombre
   final String description; // maps to descripcion
   final int fare; // maps to tarifa
-  final String origin; // maps to origin name
+  final String origin; // maps to origin / parada name
   final String destination; // maps to destination name
-  final int? originId; // maps to origen_id
-  final int? destinationId; // maps to destino_id
+  final int? originId; // maps to origen_id (usado para la parada)
+  final int? destinationId; // maps to destino_id (deprecado/opcional)
   final String cooperativeId; // maps to cooperativa_id
   final List<RouteStop> stops;
   final DateTime createdAt;
@@ -45,7 +45,7 @@ class TransportRoute {
     required this.description,
     required this.fare,
     required this.origin,
-    required this.destination,
+    this.destination = '',
     this.originId,
     this.destinationId,
     required this.cooperativeId,
@@ -61,7 +61,6 @@ class TransportRoute {
       'tarifa': fare,
       'cooperativa_id': cooperativeId,
       'origen_id': originId,
-      'destino_id': destinationId,
       'stops': stops.map((s) => s.toJson()).toList(),
       'createdAt': createdAt.toIso8601String(),
     };
@@ -77,18 +76,18 @@ class TransportRoute {
     }
 
     // Determine origin name and destination name
-    String originName = 'Origen';
+    String originName = 'Parada';
     if (json['origen'] != null && json['origen'] is Map) {
-      originName = (json['origen']['nombre'] ?? json['origen']['name'] ?? 'Origen') as String;
+      originName = (json['origen']['nombre'] ?? json['origen']['name'] ?? 'Parada') as String;
     } else {
-      originName = (json['origin'] ?? 'Origen') as String;
+      originName = (json['origin'] ?? 'Parada') as String;
     }
 
-    String destName = 'Destino';
+    String destName = '';
     if (json['destino'] != null && json['destino'] is Map) {
-      destName = (json['destino']['nombre'] ?? json['destino']['name'] ?? 'Destino') as String;
+      destName = (json['destino']['nombre'] ?? json['destino']['name'] ?? '') as String;
     } else {
-      destName = (json['destination'] ?? 'Destino') as String;
+      destName = (json['destination'] ?? '') as String;
     }
 
     return TransportRoute(

@@ -8,6 +8,7 @@ import '../models/transport_unit.dart';
 import '../models/driver.dart';
 import '../models/viaje.dart';
 import '../models/system_user.dart';
+import '../models/punto_control.dart';
 
 
 class ApiService {
@@ -174,7 +175,6 @@ class ApiService {
       'tarifa': route.fare,
       'cooperativa_id': route.cooperativeId,
       'origen_id': route.originId,
-      'destino_id': route.destinationId,
     });
     debugPrint('Body: $body');
     try {
@@ -201,7 +201,6 @@ class ApiService {
       'tarifa': route.fare,
       'cooperativa_id': route.cooperativeId,
       'origen_id': route.originId,
-      'destino_id': route.destinationId,
     });
     debugPrint('Body: $body');
     try {
@@ -214,6 +213,110 @@ class ApiService {
       }
     } catch (e) {
       debugPrint('Error updating route: $e');
+      rethrow;
+    }
+  }
+
+  // --- PUNTOS DE CONTROL ENDPOINTS ---
+
+  /// GET /puntos-control/punto-controles/todas
+  static Future<List<PuntoControl>> getPuntosControl() async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/puntos-control/punto-controles/todas');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        List<dynamic> list = [];
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final key = entry.key.toString().toLowerCase();
+            if ((key == 'control' || key == 'data' || key == 'puntos' || key == 'puntos_control' || key == 'result' || key == 'items') && entry.value is List) {
+              list = entry.value as List;
+              break;
+            }
+          }
+          if (list.isEmpty && decoded.values.any((v) => v is List)) {
+            list = decoded.values.firstWhere((v) => v is List) as List;
+          }
+        }
+        final result = <PuntoControl>[];
+        for (final item in list) {
+          try {
+            if (item is Map) {
+              result.add(PuntoControl.fromJson(Map<String, dynamic>.from(item)));
+            }
+          } catch (e) {
+            debugPrint('Error parsing punto control item: $e, item: $item');
+          }
+        }
+        return result;
+      } else {
+        throw Exception('Failed to load puntos de control: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Error getting puntos de control: $e');
+      rethrow;
+    }
+  }
+
+  /// POST /puntos-control/punto-controles/crear
+  static Future<PuntoControl> createPuntoControl({
+    required String nombre,
+    required String descripcion,
+    required String ubicacion,
+    required double lactitud,
+    required double longitud,
+  }) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/puntos-control/punto-controles/crear');
+    debugPrint('POST: $url');
+    final body = jsonEncode({
+      'nombre': nombre,
+      'descripcion': descripcion,
+      'ubicacion': ubicacion,
+      'lactitud': lactitud.toStringAsFixed(6),
+      'longitud': longitud.toStringAsFixed(6),
+    });
+    debugPrint('Body: $body');
+    try {
+      final response = await _client.post(url, headers: _headers, body: body);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) {
+          if (decoded.containsKey('Control') && decoded['Control'] is Map) {
+            return PuntoControl.fromJson(Map<String, dynamic>.from(decoded['Control'] as Map));
+          }
+          if (decoded.containsKey('control') && decoded['control'] is Map) {
+            return PuntoControl.fromJson(Map<String, dynamic>.from(decoded['control'] as Map));
+          }
+        }
+        return PuntoControl.fromJson(Map<String, dynamic>.from(decoded as Map));
+      } else {
+        throw Exception('Failed to create punto de control: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error creating punto control: $e');
+      rethrow;
+    }
+  }
+
+  /// DELETE /puntos-control/punto-controles/eliminar/:nombre
+  static Future<void> deletePuntoControl(String nombre) async {
+    final encodedNombre = Uri.encodeComponent(nombre);
+    final url = Uri.parse('${ApiConfig.baseUrl}/puntos-control/punto-controles/eliminar/$encodedNombre');
+    debugPrint('DELETE: $url');
+    try {
+      final response = await _client.delete(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode != 200 && response.statusCode != 204) {
+        throw Exception('Failed to delete punto de control: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error deleting punto control: $e');
       rethrow;
     }
   }
@@ -429,35 +532,40 @@ class ApiService {
   /// POST /viajes/Crear-Viaje
   static Future<Viaje> createViaje({
     required DateTime fechaInicio,
-    required DateTime fechaFinal,
+    DateTime? fechaFinal,
     required double lactitud,
     required double longitud,
-    required int idUser,
+    required String username,
     required String idVehiculo,
     required String idRuta,
     int? incidenciaId,
   }) async {
     final url = Uri.parse('${ApiConfig.baseUrl}/viajes/Crear-Viaje');
     debugPrint('POST: $url');
-    final body = jsonEncode({
+    final Map<String, dynamic> bodyMap = {
       'fecha_inicio': fechaInicio.toIso8601String(),
-      'fecha_final': fechaFinal.toIso8601String(),
+      'fecha_final': fechaFinal?.toIso8601String(),
       'lactitud': lactitud,
       'longitud': longitud,
-      'id_user': idUser,
+      'username': username,
       'id_vehiculo': idVehiculo,
       'id_ruta': idRuta,
       'incidencia_id': incidenciaId,
-    });
+    };
+    final body = jsonEncode(bodyMap);
     debugPrint('Body: $body');
     try {
       final response = await _client.post(url, headers: _headers, body: body);
       debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
       if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded.containsKey('control')) {
+          return Viaje.fromJson(Map<String, dynamic>.from(decoded['control'] as Map));
+        }
         return Viaje.fromJson(
-            jsonDecode(response.body) as Map<String, dynamic>);
+            decoded as Map<String, dynamic>);
       } else {
-        throw Exception('Failed to create viaje: ${response.statusCode}');
+        throw Exception('Failed to create viaje: ${response.statusCode} - ${response.body}');
       }
     } catch (e) {
       debugPrint('Error creating viaje: $e');
@@ -587,6 +695,32 @@ class ApiService {
   }
 
   // --- USUARIOS ENDPOINTS ---
+
+  static Future<List<SystemUser>> getAllUsuarios() async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/usuarios/Obtener-usuario');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        List<dynamic> list = [];
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map && decoded.containsKey('control')) {
+          final control = decoded['control'];
+          if (control is List) {
+            list = control;
+          }
+        }
+        return list.map((json) => SystemUser.fromJson(Map<String, dynamic>.from(json as Map))).toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error getting all usuarios: $e');
+      return [];
+    }
+  }
 
   static Future<List<SystemUser>> getUsuariosPorCooperativa(String cooperativa) async {
     final encodedCoop = Uri.encodeComponent(cooperativa);
