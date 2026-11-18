@@ -67,6 +67,21 @@ class Viaje {
             (json['id_user'] != null ? json['id_user'].toString() : ''))
         as String;
 
+    final double lat = ((json['lactitud'] ?? json['latitud'] ?? 0.0) as num).toDouble();
+    final double lng = ((json['longitud'] ?? 0.0) as num).toDouble();
+
+    final String vehiculoId = (json['id_vehiculo'] ??
+            json['vehiculo_id'] ??
+            json['vehiculo']?['placa'] ??
+            '')
+        .toString();
+
+    final String rutaId = (json['id_ruta'] ??
+            json['ruta_id'] ??
+            json['ruta']?['numero_ruta'] ??
+            '')
+        .toString();
+
     return Viaje(
       idViaje: (json['id_viaje'] ?? 0) as int,
       fechaInicio: json['fecha_inicio'] != null
@@ -75,16 +90,16 @@ class Viaje {
       fechaFinal: json['fecha_final'] != null
           ? DateTime.parse(json['fecha_final'] as String)
           : null,
-      lactitud: ((json['lactitud'] ?? 0.0) as num).toDouble(),
-      longitud: ((json['longitud'] ?? 0.0) as num).toDouble(),
+      lactitud: lat,
+      longitud: lng,
       username: parsedUsername,
       idUser: parsedUserId,
-      idVehiculo: (json['id_vehiculo'] ?? json['vehiculo']?['placa'] ?? '') as String,
-      idRuta: (json['id_ruta'] ?? json['ruta']?['numero_ruta'] ?? '') as String,
+      idVehiculo: vehiculoId,
+      idRuta: rutaId,
       incidenciaId: json['incidencia_id'] as int?,
       usuarioUsername: usuarioUsername ?? (parsedUsername.isNotEmpty ? parsedUsername : null),
-      vehiculoPlaca: vehiculoPlaca,
-      rutaNumero: rutaNumero,
+      vehiculoPlaca: vehiculoPlaca ?? (vehiculoId.isNotEmpty ? vehiculoId : null),
+      rutaNumero: rutaNumero ?? (rutaId.isNotEmpty ? rutaId : null),
       rutaNombre: rutaNombre,
     );
   }

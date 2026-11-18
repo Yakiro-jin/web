@@ -18,6 +18,8 @@ class DataProvider with ChangeNotifier {
   List<Driver> _drivers = [];
   List<SystemUser> _systemUsers = [];
   List<Viaje> _viajes = [];
+  List<Viaje> _viajesActivos = [];
+  String? _currentCooperativeForViajes;
   List<PuntoControl> _puntosControl = [];
   bool _isLoading = false;
   Timer? _viajesPollingTimer;
@@ -28,6 +30,8 @@ class DataProvider with ChangeNotifier {
   List<Driver> get drivers => _drivers;
   List<SystemUser> get systemUsers => _systemUsers;
   List<Viaje> get viajes => _viajes;
+  List<Viaje> get viajesActivos => _viajesActivos;
+  String? get currentCooperativeForViajes => _currentCooperativeForViajes;
   List<PuntoControl> get puntosControl => _puntosControl;
   bool get isLoading => _isLoading;
 
@@ -157,7 +161,20 @@ class DataProvider with ChangeNotifier {
     }
 
     try {
-      // 5. Cargar viajes desde API (SIN persistencia local, siempre desde BD)
+      // 5. Cargar viajes desde API
+      if (_cooperatives.isNotEmpty) {
+        final firstCoop = _cooperatives.first;
+        final coopParam =
+            firstCoop.name.isNotEmpty ? firstCoop.name : firstCoop.id;
+        _currentCooperativeForViajes = coopParam;
+        try {
+          _viajesActivos =
+              await ApiService.getViajesActivosPorCooperativa(coopParam);
+        } catch (e) {
+          debugPrint(
+              'Error loading viajes activos por cooperativa $coopParam: $e');
+        }
+      }
       await _fetchViajesFromApi();
     } catch (e) {
       debugPrint('Error loading viajes from API: $e');
@@ -172,23 +189,142 @@ class DataProvider with ChangeNotifier {
       _puntosControl = [];
     }
 
+    // Resolver paradas asociadas a las rutas desde el endpoint dedicado
+    await _fetchRouteParadas();
+
     _isLoading = false;
     notifyListeners();
   }
 
+  /// Obtiene las paradas de cada ruta usando GET /rutas/destino/paradas/:numero_ruta
+  /// y actualiza cada ruta con sus stops, paradas IDs y total_paradas.
+  Future<void> _fetchRouteParadas() async {
+    for (int i = 0; i < _routes.length; i++) {
+      try {
+        final data = await ApiService.getRouteParadas(_routes[i].id);
+        final int totalParadas = (data['total_paradas'] as num?)?.toInt() ?? 0;
+        final List<dynamic> rawParadas = data['paradas'] ?? [];
+
+        final List<RouteStop> stops = [];
+        final List<int> paradaIds = [];
+
+        for (final p in rawParadas) {
+          final map = p as Map<String, dynamic>;
+          final double lat = (map['latitud'] ?? map['lactitud'] ?? 0).toDouble();
+          final double lng = (map['longitud'] ?? 0).toDouble();
+          final String nombre = (map['nombre'] ?? '') as String;
+          final String ubicacion = (map['ubicacion'] ?? '') as String;
+          final int orden = (map['orden'] as num?)?.toInt() ?? 0;
+
+          stops.add(RouteStop(
+            id: orden,
+            name: nombre,
+            latitude: lat,
+            longitude: lng,
+            location: ubicacion,
+          ));
+
+          paradaIds.add(orden);
+        }
+
+        final int finalStopsCount = totalParadas > 0 ? totalParadas : stops.length;
+
+        _routes[i] = _routes[i].copyWith(
+          stops: stops,
+          paradas: paradaIds,
+          originId: finalStopsCount,
+          origin: stops.isNotEmpty ? stops.first.name : _routes[i].origin,
+          destination: stops.length > 1 ? stops.last.name : _routes[i].destination,
+        );
+      } catch (e) {
+        debugPrint('Error fetching paradas for route ${_routes[i].id}: $e');
+      }
+    }
+  }
+
+  void _resolveRouteStops() {
+    if (_puntosControl.isEmpty) return;
+    final puntoMap = {for (var p in _puntosControl) p.id: p};
+
+    for (int i = 0; i < _routes.length; i++) {
+      final r = _routes[i];
+      if (r.stops.isEmpty && r.paradas.isNotEmpty) {
+        final List<RouteStop> resolvedStops = [];
+        for (final paradaId in r.paradas) {
+          final p = puntoMap[paradaId];
+          if (p != null) {
+            resolvedStops.add(RouteStop(
+              id: p.id,
+              name: p.nombre,
+              latitude: p.lactitud,
+              longitude: p.longitud,
+              description: p.descripcion,
+              location: p.ubicacion,
+            ));
+          }
+        }
+        if (resolvedStops.isNotEmpty) {
+          _routes[i] = r.copyWith(
+            stops: resolvedStops,
+            origin: resolvedStops.first.name,
+            destination: resolvedStops.length > 1 ? resolvedStops.last.name : r.destination,
+          );
+        }
+      }
+    }
+  }
+
   /// Inicia el polling de viajes cada 10 segundos (para cuando se está viendo el Dashboard).
-  void startViajesPolling() {
+  /// Si se pasa [cooperativa], consulta /viajes/Obtener-viajes-activos/:cooperativa.
+  void startViajesPolling([String? cooperativa]) {
     _viajesPollingTimer?.cancel();
-    _fetchViajesFromApi();
-    _viajesPollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    if (cooperativa != null && cooperativa.isNotEmpty) {
+      _currentCooperativeForViajes = cooperativa;
+      fetchViajesActivosPorCooperativa(cooperativa);
+      _viajesPollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (_currentCooperativeForViajes != null) {
+          fetchViajesActivosPorCooperativa(_currentCooperativeForViajes!);
+        }
+      });
+    } else {
       _fetchViajesFromApi();
-    });
+      _viajesPollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        _fetchViajesFromApi();
+      });
+    }
   }
 
   /// Detiene el polling de viajes (cuando se sale del Dashboard o de la pantalla).
   void stopViajesPolling() {
     _viajesPollingTimer?.cancel();
     _viajesPollingTimer = null;
+  }
+
+  /// Obtiene los viajes activos para una cooperativa específica usando /viajes/Obtener-viajes-activos/:cooperativa
+  Future<void> fetchViajesActivosPorCooperativa(String cooperativa) async {
+    if (cooperativa.trim().isEmpty) return;
+    _currentCooperativeForViajes = cooperativa;
+    try {
+      final activos =
+          await ApiService.getViajesActivosPorCooperativa(cooperativa);
+      _viajesActivos = activos;
+
+      // Sincronizar también con _viajes (actualizando o agregando los viajes activos)
+      final updatedViajes = List<Viaje>.from(_viajes);
+      for (final activo in activos) {
+        final idx = updatedViajes.indexWhere((v) => v.idViaje == activo.idViaje);
+        if (idx != -1) {
+          updatedViajes[idx] = activo;
+        } else {
+          updatedViajes.add(activo);
+        }
+      }
+      _viajes = updatedViajes;
+      notifyListeners();
+    } catch (e) {
+      debugPrint(
+          'Error fetching viajes activos para cooperativa $cooperativa: $e');
+    }
   }
 
   /// Carga los viajes desde el API (lista básica + detalle en paralelo).
@@ -350,6 +486,7 @@ class DataProvider with ChangeNotifier {
     required String cooperativeId,
     int? originId,
     int? destinationId,
+    List<int> paradas = const [],
     List<RouteStop> stops = const [],
   }) async {
     final route = TransportRoute(
@@ -358,10 +495,11 @@ class DataProvider with ChangeNotifier {
       description: description,
       fare: fare,
       origin: stops.isNotEmpty ? stops.first.name : 'Parada',
-      destination: '',
-      originId: originId,
+      destination: stops.length > 1 ? stops.last.name : '',
+      originId: paradas.isNotEmpty ? paradas.length : (originId ?? 0),
       destinationId: destinationId,
       cooperativeId: cooperativeId,
+      paradas: paradas,
       stops: stops,
       createdAt: DateTime.now(),
     );
@@ -371,7 +509,46 @@ class DataProvider with ChangeNotifier {
 
     try {
       final created = await ApiService.createRoute(route);
-      _routes.add(created);
+      // Traer paradas desde endpoint para tener datos completos y consistentes
+      try {
+        final data = await ApiService.getRouteParadas(created.id);
+        final int totalParadas = (data['total_paradas'] as num?)?.toInt() ?? stops.length;
+        final List<dynamic> rawParadas = data['paradas'] ?? [];
+        final List<RouteStop> fetchedStops = [];
+        final List<int> fetchedParadaIds = [];
+
+        for (final p in rawParadas) {
+          final map = p as Map<String, dynamic>;
+          final double lat = (map['latitud'] ?? map['lactitud'] ?? 0).toDouble();
+          final double lng = (map['longitud'] ?? 0).toDouble();
+          final String nombre = (map['nombre'] ?? '') as String;
+          final String ubicacion = (map['ubicacion'] ?? '') as String;
+          final int orden = (map['orden'] as num?)?.toInt() ?? 0;
+
+          fetchedStops.add(RouteStop(
+            id: orden,
+            name: nombre,
+            latitude: lat,
+            longitude: lng,
+            location: ubicacion,
+          ));
+          fetchedParadaIds.add(orden);
+        }
+
+        _routes.add(created.copyWith(
+          stops: fetchedStops.isNotEmpty ? fetchedStops : stops,
+          paradas: fetchedParadaIds.isNotEmpty ? fetchedParadaIds : paradas,
+          originId: totalParadas > 0 ? totalParadas : stops.length,
+          origin: fetchedStops.isNotEmpty ? fetchedStops.first.name : route.origin,
+          destination: fetchedStops.length > 1 ? fetchedStops.last.name : route.destination,
+        ));
+      } catch (_) {
+        _routes.add(created.copyWith(
+          stops: stops,
+          paradas: paradas,
+          originId: paradas.isNotEmpty ? paradas.length : stops.length,
+        ));
+      }
     } catch (e) {
       debugPrint('Error creating route: $e');
       _routes.add(route);
@@ -389,6 +566,7 @@ class DataProvider with ChangeNotifier {
     required String cooperativeId,
     int? originId,
     int? destinationId,
+    List<int> paradas = const [],
     List<RouteStop> stops = const [],
   }) async {
     final route = TransportRoute(
@@ -397,10 +575,11 @@ class DataProvider with ChangeNotifier {
       description: description,
       fare: fare,
       origin: stops.isNotEmpty ? stops.first.name : 'Parada',
-      destination: '',
-      originId: originId,
+      destination: stops.length > 1 ? stops.last.name : '',
+      originId: paradas.isNotEmpty ? paradas.length : (originId ?? 0),
       destinationId: destinationId,
       cooperativeId: cooperativeId,
+      paradas: paradas,
       stops: stops,
       createdAt: DateTime.now(),
     );
@@ -410,9 +589,51 @@ class DataProvider with ChangeNotifier {
 
     try {
       final updated = await ApiService.updateRoute(route);
+      TransportRoute routeToStore = updated.copyWith(
+        stops: stops,
+        paradas: paradas,
+        originId: paradas.isNotEmpty ? paradas.length : stops.length,
+      );
+
+      try {
+        final data = await ApiService.getRouteParadas(updated.id);
+        final int totalParadas = (data['total_paradas'] as num?)?.toInt() ?? stops.length;
+        final List<dynamic> rawParadas = data['paradas'] ?? [];
+        final List<RouteStop> fetchedStops = [];
+        final List<int> fetchedParadaIds = [];
+
+        for (final p in rawParadas) {
+          final map = p as Map<String, dynamic>;
+          final double lat = (map['latitud'] ?? map['lactitud'] ?? 0).toDouble();
+          final double lng = (map['longitud'] ?? 0).toDouble();
+          final String nombre = (map['nombre'] ?? '') as String;
+          final String ubicacion = (map['ubicacion'] ?? '') as String;
+          final int orden = (map['orden'] as num?)?.toInt() ?? 0;
+
+          fetchedStops.add(RouteStop(
+            id: orden,
+            name: nombre,
+            latitude: lat,
+            longitude: lng,
+            location: ubicacion,
+          ));
+          fetchedParadaIds.add(orden);
+        }
+
+        if (fetchedStops.isNotEmpty) {
+          routeToStore = updated.copyWith(
+            stops: fetchedStops,
+            paradas: fetchedParadaIds,
+            originId: totalParadas > 0 ? totalParadas : fetchedStops.length,
+            origin: fetchedStops.first.name,
+            destination: fetchedStops.length > 1 ? fetchedStops.last.name : route.destination,
+          );
+        }
+      } catch (_) {}
+
       final index = _routes.indexWhere((r) => r.id == id);
       if (index != -1) {
-        _routes[index] = updated;
+        _routes[index] = routeToStore;
       }
     } catch (e) {
       debugPrint('Error updating route: $e');
@@ -665,6 +886,16 @@ class DataProvider with ChangeNotifier {
     }
   }
 
+  /// Desasigna la ruta de una unidad (pone routeId a null).
+  Future<void> unassignRouteFromUnit(String unitId) async {
+    final index = _units.indexWhere((u) => u.id == unitId);
+    if (index != -1) {
+      _units[index] = _units[index].copyWith(routeId: null);
+      await _saveLocalCache();
+      notifyListeners();
+    }
+  }
+
   Future<void> deleteTransportUnit(String id) async {
     _isLoading = true;
     notifyListeners();
@@ -870,6 +1101,9 @@ class DataProvider with ChangeNotifier {
       );
       // Recargar desde la BD para tener el estado real
       await _fetchViajesFromApi();
+      if (_currentCooperativeForViajes != null) {
+        await fetchViajesActivosPorCooperativa(_currentCooperativeForViajes!);
+      }
       return viaje;
     } catch (e) {
       debugPrint('Error creating viaje: $e');
@@ -882,6 +1116,9 @@ class DataProvider with ChangeNotifier {
     try {
       await ApiService.deleteViaje(id);
       await _fetchViajesFromApi();
+      if (_currentCooperativeForViajes != null) {
+        await fetchViajesActivosPorCooperativa(_currentCooperativeForViajes!);
+      }
     } catch (e) {
       debugPrint('Error deleting viaje: $e');
     }
@@ -911,22 +1148,49 @@ class DataProvider with ChangeNotifier {
         incidenciaId: incidenciaId,
       );
       await _fetchViajesFromApi();
+      if (_currentCooperativeForViajes != null) {
+        await fetchViajesActivosPorCooperativa(_currentCooperativeForViajes!);
+      }
     } catch (e) {
       debugPrint('Error updating viaje: $e');
     }
   }
 
   /// Recarga manual de viajes (delega al fetcher interno).
-  Future<void> refreshViajes() => _fetchViajesFromApi();
+  Future<void> refreshViajes([String? cooperativa]) async {
+    final coop = cooperativa ?? _currentCooperativeForViajes;
+    if (coop != null && coop.isNotEmpty) {
+      await fetchViajesActivosPorCooperativa(coop);
+    }
+    await _fetchViajesFromApi();
+  }
 
   /// Devuelve los viajes activos directamente de la memoria (ya sincronizados con la BD).
-  List<Viaje> getViajesActivos() => List.unmodifiable(_viajes);
+  List<Viaje> getViajesActivos() {
+    if (_viajesActivos.isNotEmpty) {
+      return List.unmodifiable(_viajesActivos);
+    }
+    return List.unmodifiable(
+        _viajes.where((v) => v.fechaFinal == null).toList());
+  }
 
   /// Devuelve el viaje activo de un vehículo por su placa, si existe.
   Viaje? getViajeByVehiculo(String placa) {
     try {
+      final upperPlaca = placa.toUpperCase();
+      final matchActivo = _viajesActivos.where(
+        (v) =>
+            v.idVehiculo.toUpperCase() == upperPlaca ||
+            (v.vehiculoPlaca != null &&
+                v.vehiculoPlaca!.toUpperCase() == upperPlaca),
+      );
+      if (matchActivo.isNotEmpty) return matchActivo.first;
+
       return _viajes.firstWhere(
-        (v) => v.idVehiculo == placa || v.vehiculoPlaca == placa,
+        (v) =>
+            v.idVehiculo.toUpperCase() == upperPlaca ||
+            (v.vehiculoPlaca != null &&
+                v.vehiculoPlaca!.toUpperCase() == upperPlaca),
       );
     } catch (_) {
       return null;
@@ -939,6 +1203,7 @@ class DataProvider with ChangeNotifier {
   Future<void> refreshPuntosControl() async {
     try {
       _puntosControl = await ApiService.getPuntosControl();
+      _resolveRouteStops();
       notifyListeners();
     } catch (e) {
       debugPrint('Error refreshing puntos de control: $e');

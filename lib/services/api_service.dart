@@ -174,7 +174,8 @@ class ApiService {
       'descripcion': route.description,
       'tarifa': route.fare,
       'cooperativa_id': route.cooperativeId,
-      'origen_id': route.originId,
+      'origen_id': route.paradas.isNotEmpty ? route.paradas.length : (route.originId ?? 0),
+      'paradas': route.paradas,
     });
     debugPrint('Body: $body');
     try {
@@ -183,7 +184,7 @@ class ApiService {
       if (response.statusCode == 200 || response.statusCode == 201) {
         return TransportRoute.fromJson(jsonDecode(response.body));
       } else {
-        throw Exception('Failed to create route: ${response.statusCode}');
+        throw Exception('Failed to create route: ${response.statusCode} - ${response.body}');
       }
     } catch (e) {
       debugPrint('Error creating route: $e');
@@ -200,7 +201,8 @@ class ApiService {
       'descripcion': route.description,
       'tarifa': route.fare,
       'cooperativa_id': route.cooperativeId,
-      'origen_id': route.originId,
+      'origen_id': route.paradas.isNotEmpty ? route.paradas.length : (route.originId ?? 0),
+      'paradas': route.paradas,
     });
     debugPrint('Body: $body');
     try {
@@ -209,10 +211,29 @@ class ApiService {
       if (response.statusCode == 200) {
         return TransportRoute.fromJson(jsonDecode(response.body));
       } else {
-        throw Exception('Failed to update route: ${response.statusCode}');
+        throw Exception('Failed to update route: ${response.statusCode} - ${response.body}');
       }
     } catch (e) {
       debugPrint('Error updating route: $e');
+      rethrow;
+    }
+  }
+
+  /// GET /rutas/destino/paradas/:numero_ruta
+  /// Obtiene las paradas asociadas a una ruta específica.
+  static Future<Map<String, dynamic>> getRouteParadas(String numeroRuta) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/rutas/destino/paradas/$numeroRuta');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}');
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      } else {
+        throw Exception('Failed to load route paradas: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Error getting route paradas for $numeroRuta: $e');
       rethrow;
     }
   }
@@ -569,6 +590,43 @@ class ApiService {
       }
     } catch (e) {
       debugPrint('Error creating viaje: $e');
+      rethrow;
+    }
+  }
+
+  /// GET /viajes/Obtener-viajes-activos/:cooperativa
+  static Future<List<Viaje>> getViajesActivosPorCooperativa(
+      String cooperativa) async {
+    final encoded = Uri.encodeComponent(cooperativa);
+    final url = Uri.parse(
+        '${ApiConfig.baseUrl}/viajes/Obtener-viajes-activos/$encoded');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        List<dynamic> list = [];
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map) {
+          if (decoded['control'] is List) {
+            list = decoded['control'] as List;
+          } else if (decoded['viajes'] is List) {
+            list = decoded['viajes'] as List;
+          } else if (decoded['data'] is List) {
+            list = decoded['data'] as List;
+          }
+        }
+        return list
+            .map((j) => Viaje.fromJson(j as Map<String, dynamic>))
+            .toList();
+      } else {
+        throw Exception(
+            'Failed to load active viajes for cooperativa $cooperativa: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Error getting active viajes for cooperativa $cooperativa: $e');
       rethrow;
     }
   }

@@ -13,6 +13,7 @@ import '../../providers/data_provider.dart';
 import '../../widgets/route_card.dart';
 import '../../widgets/transport_unit_card.dart';
 import '../routes/route_form_screen.dart';
+import '../routes/route_detail_screen.dart';
 import '../users/user_form_screen.dart';
 import 'cooperative_form_screen.dart';
 import 'driver_form_screen.dart';
@@ -49,7 +50,22 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _activeTabIndex == 0) {
-        context.read<DataProvider>().startViajesPolling();
+        final dp = context.read<DataProvider>();
+        final coop = dp.cooperatives.firstWhere(
+          (c) => c.id == _selectedCooperativeId,
+          orElse: () => dp.cooperatives.isNotEmpty
+              ? dp.cooperatives.first
+              : Cooperative(
+                  id: '',
+                  name: '',
+                  description: '',
+                  location: '',
+                  schedule: '',
+                  createdAt: DateTime.now(),
+                ),
+        );
+        final coopParam = coop.name.isNotEmpty ? coop.name : coop.id;
+        dp.startViajesPolling(coopParam.isNotEmpty ? coopParam : null);
       }
     });
   }
@@ -64,7 +80,21 @@ class _HomeScreenState extends State<HomeScreen>
       });
       final dp = context.read<DataProvider>();
       if (newIndex == 0) {
-        dp.startViajesPolling();
+        final coop = dp.cooperatives.firstWhere(
+          (c) => c.id == _selectedCooperativeId,
+          orElse: () => dp.cooperatives.isNotEmpty
+              ? dp.cooperatives.first
+              : Cooperative(
+                  id: '',
+                  name: '',
+                  description: '',
+                  location: '',
+                  schedule: '',
+                  createdAt: DateTime.now(),
+                ),
+        );
+        final coopParam = coop.name.isNotEmpty ? coop.name : coop.id;
+        dp.startViajesPolling(coopParam.isNotEmpty ? coopParam : null);
       } else {
         dp.stopViajesPolling();
       }
@@ -183,10 +213,18 @@ class _HomeScreenState extends State<HomeScreen>
                       ? const Icon(Icons.check_circle, color: Colors.green)
                       : null,
                   onTap: () {
+                    final coopParam =
+                        coop.name.isNotEmpty ? coop.name : coop.id;
                     setState(() {
                       _selectedCooperativeId = coop.id;
                       _selectedFilterRouteId = null;
+                      _mapCenterOverride = null;
                     });
+                    if (_activeTabIndex == 0) {
+                      context
+                          .read<DataProvider>()
+                          .startViajesPolling(coopParam);
+                    }
                     Navigator.pop(ctx);
                   },
                 );
@@ -702,14 +740,13 @@ class _HomeScreenState extends State<HomeScreen>
     if (isDesktop) {
       return GridView.builder(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 450,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          // Aumentamos ligeramente la relación de aspecto para dar espacio al texto de los buses asignados
-          childAspectRatio: 1.8,
+          maxCrossAxisExtent: 460,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
+          mainAxisExtent: 150, // Altura fija para mostrar nombre + badges
         ),
         itemCount: routes.length,
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         itemBuilder: (context, index) {
           final route = routes[index];
           final unitCount = dataProvider.getUnitCountForRoute(route.id);
@@ -719,6 +756,15 @@ class _HomeScreenState extends State<HomeScreen>
             unitCount: unitCount,
             assignedUnits: routeUnits,
             onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => RouteDetailScreen(
+                    route: route,
+                  ),
+                ),
+              );
+            },
+            onEdit: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (context) => RouteFormScreen(
@@ -733,9 +779,10 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
 
-    return ListView.builder(
+    return ListView.separated(
       itemCount: routes.length,
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final route = routes[index];
         final unitCount = dataProvider.getUnitCountForRoute(route.id);
@@ -746,6 +793,15 @@ class _HomeScreenState extends State<HomeScreen>
           unitCount: unitCount,
           assignedUnits: routeUnits,
           onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (context) => RouteDetailScreen(
+                  route: route,
+                ),
+              ),
+            );
+          },
+          onEdit: () {
             Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (context) => RouteFormScreen(
@@ -1685,23 +1741,27 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildDashboardTab(
       DataProvider dataProvider, Cooperative cooperative) {
     final routes = dataProvider.getRoutesByCooperative(cooperative.id);
-    final viajesActivos = dataProvider.getViajesActivos();
-    // Filtrar viajes cuyo vehículo pertenece a esta cooperativa
-    final coopUnitPlates = dataProvider
-        .getUnitsByCooperative(cooperative.id)
-        .map((u) => u.plate)
-        .toSet();
-    final viajesFiltrados = viajesActivos
-        .where((v) =>
-            coopUnitPlates.contains(v.idVehiculo) ||
-            (v.vehiculoPlaca != null &&
-                coopUnitPlates.contains(v.vehiculoPlaca)))
-        .toList();
+    final coopParam =
+        cooperative.name.isNotEmpty ? cooperative.name : cooperative.id;
+
+    // Asegura que el polling de viajes activos esté sincronizado con la cooperativa actual
+    if (dataProvider.currentCooperativeForViajes != coopParam) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _activeTabIndex == 0) {
+          dataProvider.startViajesPolling(coopParam);
+        }
+      });
+    }
+
+    // Usar los viajes activos obtenidos desde /viajes/Obtener-viajes-activos/:cooperativa
+    final viajesActivos = dataProvider.viajesActivos.isNotEmpty
+        ? dataProvider.viajesActivos
+        : dataProvider.getViajesActivos();
 
     // Filtrar por ruta seleccionada si corresponde.
     final viajesMostrados = _selectedFilterRouteId == null
-        ? viajesFiltrados
-        : viajesFiltrados.where((v) {
+        ? viajesActivos
+        : viajesActivos.where((v) {
             final targetRuta = v.idRuta.isNotEmpty ? v.idRuta : v.rutaNumero;
             return targetRuta == _selectedFilterRouteId;
           }).toList();
@@ -1823,7 +1883,7 @@ class _HomeScreenState extends State<HomeScreen>
                   tooltip: 'Actualizar viajes',
                   color: Colors.grey.shade600,
                   onPressed: () {
-                    dataProvider.refreshViajes();
+                    dataProvider.fetchViajesActivosPorCooperativa(coopParam);
                     setState(() {
                       _mapCenterOverride = null;
                     });

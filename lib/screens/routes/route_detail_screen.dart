@@ -7,6 +7,7 @@ import '../../models/route.dart';
 import '../../providers/data_provider.dart';
 import '../../widgets/transport_unit_card.dart';
 import '../units/transport_unit_form_screen.dart';
+import 'route_form_screen.dart';
 
 /// Pantalla de detalle de una ruta de transporte.
 /// Muestra información general de la ruta, un mapa con su recorrido, las paradas
@@ -126,21 +127,61 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// presenta las unidades actualmente asignadas a la ruta.
   @override
   Widget build(BuildContext context) {
-    final stops = widget.route.stops;
+    final dataProvider = context.watch<DataProvider>();
+    final currentRoute = dataProvider.routes.firstWhere(
+      (r) => r.id == widget.route.id,
+      orElse: () => widget.route,
+    );
+
+    // Resolve stops: either from route.stops or looking up route.paradas in dataProvider.puntosControl
+    List<RouteStop> stops = List.from(currentRoute.stops);
+    if (stops.isEmpty && currentRoute.paradas.isNotEmpty) {
+      final puntoMap = {for (var p in dataProvider.puntosControl) p.id: p};
+      for (final pid in currentRoute.paradas) {
+        final p = puntoMap[pid];
+        if (p != null) {
+          stops.add(RouteStop(
+            id: p.id,
+            name: p.nombre,
+            latitude: p.lactitud,
+            longitude: p.longitud,
+            description: p.descripcion,
+            location: p.ubicacion,
+          ));
+        }
+      }
+    }
+
     final center = stops.isNotEmpty
         ? LatLng(stops.first.latitude, stops.first.longitude)
-        : const LatLng(-0.1807, -78.4678);
+        : const LatLng(11.0333, -63.8617); // La Asunción, Margarita
 
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
         title: Text(
-          widget.route.name,
+          currentRoute.name,
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
         elevation: 0,
         backgroundColor: Colors.green.shade700,
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            tooltip: 'Editar Ruta',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => RouteFormScreen(
+                    cooperativeId: currentRoute.cooperativeId,
+                    route: currentRoute,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: Colors.white,
@@ -160,7 +201,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildInfoCard(),
+                _buildInfoCard(currentRoute, stops),
                 _buildMapSection(center, stops),
                 _buildStopsList(stops),
                 const SizedBox(height: 80),
@@ -184,7 +225,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
-  Widget _buildInfoCard() {
+  Widget _buildInfoCard(TransportRoute currentRoute, List<RouteStop> stops) {
+    final originName = stops.isNotEmpty ? stops.first.name : (currentRoute.origin.isNotEmpty ? currentRoute.origin : 'No definida');
+    final destName = stops.length > 1
+        ? stops.last.name
+        : (currentRoute.destination.isNotEmpty ? currentRoute.destination : 'Mismo origen / circular');
+
     return Card(
       margin: const EdgeInsets.all(16),
       elevation: 0,
@@ -196,14 +242,79 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         padding: const EdgeInsets.all(20.0),
         child: Column(
           children: [
-            _buildDetailItem(Icons.location_on, 'Origen', widget.route.origin,
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Text(
+                    'Número: ${currentRoute.id}',
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.green.shade800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                if (currentRoute.fare > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.blue.shade200),
+                    ),
+                    child: Text(
+                      'Tarifa: Bs. ${currentRoute.fare}',
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.blue.shade800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (currentRoute.description.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  currentRoute.description,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ),
+            ],
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12.0),
+              child: Divider(),
+            ),
+            _buildDetailItem(Icons.location_on, 'Origen', originName,
                 Colors.green.shade700),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12.0),
               child: Divider(),
             ),
-            _buildDetailItem(Icons.flag, 'Destino', widget.route.destination,
+            _buildDetailItem(Icons.flag, 'Destino', destName,
                 Colors.red.shade700),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12.0),
+              child: Divider(),
+            ),
+            _buildDetailItem(
+              Icons.format_list_numbered,
+              'Total de Paradas (origen_id)',
+              '${stops.length} ${stops.length == 1 ? "parada" : "paradas"}',
+              Colors.orange.shade700,
+            ),
           ],
         ),
       ),
@@ -248,23 +359,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Recorrido de la Ruta',
-            style:
-                GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Recorrido de la Ruta en Mapa',
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade800,
+                ),
+              ),
+              if (stops.isNotEmpty)
+                Text(
+                  '${stops.length} marcadores',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.green.shade700,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: Container(
-              height: 250,
+              height: 320,
               decoration: BoxDecoration(
                 border: Border.all(color: Colors.grey.shade300),
               ),
               child: FlutterMap(
                 options: MapOptions(
                   initialCenter: center,
-                  initialZoom: 12.0,
+                  initialZoom: stops.isNotEmpty ? 13.0 : 11.0,
                 ),
                 children: [
                   TileLayer(
@@ -272,7 +400,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                     userAgentPackageName: 'com.tesis.admin',
                   ),
-                  if (stops.isNotEmpty)
+                  if (stops.length > 1)
                     PolylineLayer(
                       polylines: [
                         Polyline(
@@ -288,22 +416,50 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                     markers: stops.asMap().entries.map((entry) {
                       final index = entry.key;
                       final stop = entry.value;
+                      final isFirst = index == 0;
+                      final isLast = index == stops.length - 1 && stops.length > 1;
+
                       return Marker(
                         point: LatLng(stop.latitude, stop.longitude),
-                        width: 30,
-                        height: 30,
-                        child: Icon(
-                          index == 0
-                              ? Icons.location_on
-                              : (index == stops.length - 1
-                                  ? Icons.flag
-                                  : Icons.circle),
-                          color: index == 0
-                              ? Colors.green
-                              : (index == stops.length - 1
-                                  ? Colors.red
-                                  : Colors.orange),
-                          size: 30,
+                        width: 90,
+                        height: 70,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(6),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    blurRadius: 3,
+                                    color: Colors.black26,
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                '${index + 1}. ${stop.name}',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.grey.shade900,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Icon(
+                              isFirst
+                                  ? Icons.location_on
+                                  : (isLast ? Icons.flag : Icons.pin_drop),
+                              color: isFirst
+                                  ? Colors.green.shade700
+                                  : (isLast ? Colors.red.shade700 : Colors.orange.shade700),
+                              size: 32,
+                            ),
+                          ],
                         ),
                       );
                     }).toList(),

@@ -5,14 +5,23 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../models/route.dart';
+import '../../models/punto_control.dart';
 import '../../models/transport_unit.dart';
 import '../../providers/data_provider.dart';
-import '../../services/api_service.dart';
 
 /// Formulario para crear o editar una ruta de transporte.
-/// Permite definir información básica, registrar la parada/punto de control
-/// sobre un mapa (llamando al endpoint de creación de punto de control),
-/// y guardar la ruta vinculando internamente dicho punto como id_origen.
+/// Permite definir información básica, seleccionar paradas existentes
+/// de la lista /puntos-control/punto-controles/todas,
+/// y enviar el payload con:
+/// {
+///   "numero_ruta": "...",
+///   "nombre": "...",
+///   "descripcion": "...",
+///   "tarifa": 1500,
+///   "cooperativa_id": "...",
+///   "origen_id": paradas.length,
+///   "paradas": [3, 4, 5]
+/// }
 class RouteFormScreen extends StatefulWidget {
   final String cooperativeId;
   final TransportRoute? route;
@@ -33,12 +42,12 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
   late TextEditingController _nameController;
   late TextEditingController _descriptionController;
   late TextEditingController _fareController;
-  late TextEditingController _originIdController;
 
-  final List<RouteStop> _stops = [];
+  // Paradas seleccionadas para esta ruta en orden secuencial
+  final List<PuntoControl> _selectedPuntos = [];
   bool _isLoading = false;
   final MapController _mapController = MapController();
-  LatLng _mapCenter = const LatLng(11.0333, -63.8617); // La Asunción, Margarita, Nueva Esparta
+  LatLng _mapCenter = const LatLng(11.0333, -63.8617); // La Asunción, Margarita
   LatLng? _currentPosition;
 
   bool get isEditing => widget.route != null;
@@ -52,16 +61,67 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
         TextEditingController(text: widget.route?.description ?? '');
     _fareController =
         TextEditingController(text: widget.route?.fare.toString() ?? '');
-    _originIdController =
-        TextEditingController(text: widget.route?.originId?.toString() ?? '');
 
-    if (widget.route != null) {
-      _stops.addAll(widget.route!.stops);
-      if (_stops.isNotEmpty) {
-        _mapCenter = LatLng(_stops.last.latitude, _stops.last.longitude);
-      }
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initializeStops();
+    });
     _getCurrentLocation();
+  }
+
+  void _initializeStops() {
+    final dp = context.read<DataProvider>();
+    if (widget.route != null) {
+      final puntoMap = {for (var p in dp.puntosControl) p.id: p};
+
+      // Si la ruta trae paradas como lista de IDs
+      if (widget.route!.paradas.isNotEmpty) {
+        for (final id in widget.route!.paradas) {
+          final p = puntoMap[id];
+          if (p != null) {
+            _selectedPuntos.add(p);
+          } else {
+            // Fallback con datos de route.stops si existe
+            final matchStop = widget.route!.stops.firstWhere(
+              (s) => s.id == id,
+              orElse: () => RouteStop(
+                id: id,
+                name: 'Parada $id',
+                latitude: 11.0333,
+                longitude: -63.8617,
+              ),
+            );
+            _selectedPuntos.add(PuntoControl(
+              id: id,
+              nombre: matchStop.name,
+              descripcion: matchStop.description ?? '',
+              ubicacion: matchStop.location ?? '',
+              lactitud: matchStop.latitude,
+              longitud: matchStop.longitude,
+            ));
+          }
+        }
+      } else if (widget.route!.stops.isNotEmpty) {
+        for (final s in widget.route!.stops) {
+          _selectedPuntos.add(PuntoControl(
+            id: s.id ?? 0,
+            nombre: s.name,
+            descripcion: s.description ?? '',
+            ubicacion: s.location ?? '',
+            lactitud: s.latitude,
+            longitud: s.longitude,
+          ));
+        }
+      }
+
+      if (_selectedPuntos.isNotEmpty) {
+        _mapCenter = LatLng(
+          _selectedPuntos.first.lactitud,
+          _selectedPuntos.first.longitud,
+        );
+        _mapController.move(_mapCenter, 13.0);
+      }
+      setState(() {});
+    }
   }
 
   /// Intenta obtener la ubicación actual del dispositivo para centrar el mapa.
@@ -85,7 +145,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
       final latLng = LatLng(position.latitude, position.longitude);
       setState(() {
         _currentPosition = latLng;
-        if (widget.route == null && _stops.isEmpty) {
+        if (widget.route == null && _selectedPuntos.isEmpty) {
           _mapCenter = latLng;
           _mapController.move(latLng, 13.0);
         }
@@ -101,213 +161,163 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
     _nameController.dispose();
     _descriptionController.dispose();
     _fareController.dispose();
-    _originIdController.dispose();
     super.dispose();
   }
 
-  /// Abre un popup al tocar el mapa para crear un punto de control / parada
-  /// en /puntos-control/punto-controles/crear con nombre, descripción, ubicación, lactitud y longitud.
-  void _addStopAt(LatLng point) {
-    final formKeyDialog = GlobalKey<FormState>();
-    final nameController = TextEditingController();
-    final descriptionController = TextEditingController();
-    final locationController = TextEditingController(
-      text:
-          'Lat: ${point.latitude.toStringAsFixed(4)}, Lng: ${point.longitude.toStringAsFixed(4)}',
-    );
-    bool isSubmittingDialog = false;
+  /// Diálogo para seleccionar paradas existentes de la lista de puntos de control
+  void _showSelectExistingStopDialog() {
+    final dp = context.read<DataProvider>();
+    final available = dp.puntosControl;
 
     showDialog(
       context: context,
-      barrierDismissible: false,
       builder: (ctx) {
+        String searchQuery = '';
         return StatefulBuilder(
-          builder: (context, setDialogState) {
+          builder: (context, setModalState) {
+            final filtered = available.where((p) {
+              if (searchQuery.isEmpty) return true;
+              final q = searchQuery.toLowerCase();
+              return p.nombre.toLowerCase().contains(q) ||
+                  p.descripcion.toLowerCase().contains(q) ||
+                  p.ubicacion.toLowerCase().contains(q);
+            }).toList();
+
             return AlertDialog(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
               title: Row(
                 children: [
-                  Icon(Icons.add_location_alt, color: Colors.green.shade700),
+                  Icon(Icons.checklist_rtl_rounded, color: Colors.green.shade700),
                   const SizedBox(width: 8),
                   Text(
-                    'Nueva Parada (Punto de Control)',
+                    'Seleccionar Parada',
                     style: GoogleFonts.poppins(
                       fontWeight: FontWeight.w600,
-                      fontSize: 16,
+                      fontSize: 18,
                     ),
                   ),
                 ],
               ),
               content: SizedBox(
-                width: 400,
-                child: SingleChildScrollView(
-                  child: Form(
-                    key: formKeyDialog,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextFormField(
-                          controller: nameController,
-                          decoration: InputDecoration(
-                            labelText: 'Nombre',
-                            hintText: 'Ej: Peaje Norte',
-                            prefixIcon: const Icon(Icons.bookmark_outline),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          validator: (v) => v == null || v.trim().isEmpty
-                              ? 'Requerido'
-                              : null,
+                width: 500,
+                height: 450,
+                child: Column(
+                  children: [
+                    TextField(
+                      decoration: InputDecoration(
+                        hintText: 'Buscar por nombre o ubicación...',
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: descriptionController,
-                          decoration: InputDecoration(
-                            labelText: 'Descripción',
-                            hintText:
-                                'Ej: Punto de control ubicado en el peaje',
-                            prefixIcon: const Icon(Icons.description_outlined),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          validator: (v) => v == null || v.trim().isEmpty
-                              ? 'Requerido'
-                              : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: locationController,
-                          decoration: InputDecoration(
-                            labelText: 'Ubicación',
-                            hintText: 'Ej: Km 45 Autopista Norte',
-                            prefixIcon: const Icon(Icons.place_outlined),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          validator: (v) => v == null || v.trim().isEmpty
-                              ? 'Requerido'
-                              : null,
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                initialValue: point.latitude.toStringAsFixed(6),
-                                enabled: false,
-                                decoration: InputDecoration(
-                                  labelText: 'Latitud',
-                                  prefixIcon:
-                                      const Icon(Icons.my_location, size: 18),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.grey.shade100,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextFormField(
-                                initialValue:
-                                    point.longitude.toStringAsFixed(6),
-                                enabled: false,
-                                decoration: InputDecoration(
-                                  labelText: 'Longitud',
-                                  prefixIcon:
-                                      const Icon(Icons.my_location, size: 18),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.grey.shade100,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                        isDense: true,
+                      ),
+                      onChanged: (val) {
+                        setModalState(() => searchQuery = val);
+                      },
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.location_off,
+                                      size: 40, color: Colors.grey.shade400),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'No se encontraron paradas',
+                                    style: TextStyle(color: Colors.grey.shade600),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final punto = filtered[index];
+                                final isAlreadyAdded = _selectedPuntos
+                                    .any((p) => p.id == punto.id);
+
+                                return ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: isAlreadyAdded
+                                        ? Colors.green.shade100
+                                        : Colors.grey.shade100,
+                                    child: Icon(
+                                      isAlreadyAdded
+                                          ? Icons.check
+                                          : Icons.location_on,
+                                      color: isAlreadyAdded
+                                          ? Colors.green.shade800
+                                          : Colors.grey.shade700,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    punto.nombre,
+                                    style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    'ID: ${punto.id} • ${punto.ubicacion.isNotEmpty ? punto.ubicacion : punto.descripcion}',
+                                    style: const TextStyle(fontSize: 12),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: isAlreadyAdded
+                                          ? Colors.grey.shade300
+                                          : Colors.green.shade700,
+                                      foregroundColor: isAlreadyAdded
+                                          ? Colors.grey.shade700
+                                          : Colors.white,
+                                      elevation: 0,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: isAlreadyAdded
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              _selectedPuntos.add(punto);
+                                              _mapCenter = LatLng(
+                                                punto.lactitud,
+                                                punto.longitud,
+                                              );
+                                              _mapController.move(_mapCenter, 14.0);
+                                            });
+                                            Navigator.pop(ctx);
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                    'Parada "${punto.nombre}" agregada a la ruta'),
+                                                backgroundColor:
+                                                    Colors.green.shade700,
+                                              ),
+                                            );
+                                          },
+                                    child: Text(
+                                        isAlreadyAdded ? 'Agregada' : 'Agregar'),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSubmittingDialog ? null : () => Navigator.pop(ctx),
-                  child: const Text('Cancelar'),
-                ),
-                ElevatedButton(
-                  onPressed: isSubmittingDialog
-                      ? null
-                      : () async {
-                          if (!formKeyDialog.currentState!.validate()) return;
-                          setDialogState(() => isSubmittingDialog = true);
-
-                          try {
-                            // Se registra el punto de control en el endpoint
-                            final punto = await ApiService.createPuntoControl(
-                              nombre: nameController.text.trim(),
-                              descripcion: descriptionController.text.trim(),
-                              ubicacion: locationController.text.trim(),
-                              lactitud: point.latitude,
-                              longitud: point.longitude,
-                            );
-
-                            if (!mounted) return;
-
-                            setState(() {
-                              _stops.add(RouteStop(
-                                name: punto.nombre,
-                                latitude: punto.lactitud,
-                                longitude: punto.longitud,
-                              ));
-                              // Si es la primera o actual parada, se asigna como id_origen
-                              if (_originIdController.text.isEmpty ||
-                                  _stops.length == 1) {
-                                _originIdController.text = punto.id.toString();
-                              }
-                            });
-
-                            Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                    'Parada "${punto.nombre}" creada (ID: ${punto.id})'),
-                                backgroundColor: Colors.green.shade700,
-                              ),
-                            );
-                          } catch (e) {
-                            setDialogState(() => isSubmittingDialog = false);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content:
-                                    Text('Error al crear punto de control: $e'),
-                                backgroundColor: Colors.red,
-                              ),
-                            );
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green.shade700,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: isSubmittingDialog
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('Crear Parada'),
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cerrar'),
                 ),
               ],
             );
@@ -321,12 +331,11 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final originId = int.tryParse(_originIdController.text.trim());
-    if (originId == null) {
+    if (_selectedPuntos.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-              'Debes registrar al menos una parada en el mapa para asignar el id_origen.'),
+              'Debes seleccionar al menos una parada para la ruta.'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -336,42 +345,74 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
     setState(() => _isLoading = true);
 
     final dataProvider = context.read<DataProvider>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final fare = int.parse(_fareController.text.trim());
 
-    if (widget.route == null) {
-      await dataProvider.addRoute(
-        id: _idController.text.trim(),
-        name: _nameController.text.trim(),
-        description: _descriptionController.text.trim(),
-        fare: fare,
-        cooperativeId: widget.cooperativeId,
-        originId: originId,
-        stops: _stops,
+    // Generar arreglo de IDs de paradas
+    final List<int> paradaIds = _selectedPuntos.map((p) => p.id).toList();
+    // origen_id es igual al número de paradas
+    final int origenId = paradaIds.length;
+
+    // Convertir a RouteStop para la estructura visual
+    final List<RouteStop> stops = _selectedPuntos
+        .map((p) => RouteStop(
+              id: p.id,
+              name: p.nombre,
+              latitude: p.lactitud,
+              longitude: p.longitud,
+              description: p.descripcion,
+              location: p.ubicacion,
+            ))
+        .toList();
+
+    try {
+      if (widget.route == null) {
+        await dataProvider.addRoute(
+          id: _idController.text.trim(),
+          name: _nameController.text.trim(),
+          description: _descriptionController.text.trim(),
+          fare: fare,
+          cooperativeId: widget.cooperativeId,
+          originId: origenId,
+          paradas: paradaIds,
+          stops: stops,
+        );
+      } else {
+        await dataProvider.updateRoute(
+          id: widget.route!.id,
+          name: _nameController.text.trim(),
+          description: _descriptionController.text.trim(),
+          fare: fare,
+          cooperativeId: widget.cooperativeId,
+          originId: origenId,
+          paradas: paradaIds,
+          stops: stops,
+        );
+      }
+
+      if (!mounted) return;
+
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(widget.route == null
+              ? 'Ruta creada exitosamente'
+              : 'Ruta actualizada exitosamente'),
+          backgroundColor: Colors.green.shade800,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
-    } else {
-      await dataProvider.updateRoute(
-        id: widget.route!.id,
-        name: _nameController.text.trim(),
-        description: _descriptionController.text.trim(),
-        fare: fare,
-        cooperativeId: widget.cooperativeId,
-        originId: originId,
-        stops: _stops,
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Error al guardar ruta: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
-
-    if (!mounted) return;
-
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(widget.route == null
-            ? 'Ruta creada exitosamente'
-            : 'Ruta actualizada exitosamente'),
-        backgroundColor: Colors.green.shade800,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
   /// Muestra una confirmación antes de eliminar una ruta.
@@ -543,7 +584,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                           children: [
                             _buildTextField(
                               controller: _idController,
-                              label: 'Número de Ruta (Ej: RUT-001)',
+                              label: 'Número de Ruta (Ej: RUTA-100)',
                               icon: Icons.numbers,
                               enabled: !isEditing,
                               validator: (v) =>
@@ -568,31 +609,84 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                             const SizedBox(height: 16),
                             _buildTextField(
                               controller: _fareController,
-                              label: 'Tarifa (Ej: 50)',
+                              label: 'Tarifa (Ej: 1500)',
                               icon: Icons.attach_money,
                               validator: (v) =>
                                   v?.isEmpty ?? true ? 'Campo requerido' : null,
                             ),
                             const SizedBox(height: 16),
-                            _buildTextField(
-                              controller: _originIdController,
-                              label: 'ID Parada (origen_id)',
-                              icon: Icons.location_on,
-                              enabled: false,
-                              validator: (v) => v?.isEmpty ?? true
-                                  ? 'Toca el mapa para registrar la parada'
-                                  : null,
+                            // Indicador de origen_id automático basado en número de paradas
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade50,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.blue.shade200),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.info_outline,
+                                      color: Colors.blue.shade700),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'origen_id calculado automáticamente: ${_selectedPuntos.length}',
+                                          style: GoogleFonts.poppins(
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.blue.shade900,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Equivale al total de paradas seleccionadas: [${_selectedPuntos.map((p) => p.id).join(', ')}]',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.blue.shade800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
                     ),
                     const SizedBox(height: 24),
-                    _buildSectionTitle(
-                        'Paradas de la Ruta', Icons.map_outlined),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _buildSectionTitle(
+                            'Paradas de la Ruta (${_selectedPuntos.length})',
+                            Icons.location_on),
+                        Row(
+                          children: [
+                            ElevatedButton.icon(
+                              onPressed: _showSelectExistingStopDialog,
+                              icon: const Icon(Icons.playlist_add, size: 18),
+                              label: const Text('Elegir Paradas'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.blue.shade700,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     Text(
-                      'Toca el mapa en la posición deseada para registrar una parada / punto de control',
+                      'Selecciona paradas registradas usando el botón "Elegir Paradas".',
                       style:
                           TextStyle(color: Colors.grey.shade600, fontSize: 13),
                     ),
@@ -600,7 +694,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
-                        height: 300,
+                        height: 320,
                         decoration: BoxDecoration(
                           border: Border.all(color: Colors.grey.shade300),
                         ),
@@ -611,8 +705,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                               options: MapOptions(
                                 initialCenter: _mapCenter,
                                 initialZoom: 13.0,
-                                onTap: (tapPosition, point) =>
-                                    _addStopAt(point),
+                                // El mapa solo muestra las paradas seleccionadas (sin crear nuevas al tocar)
                               ),
                               children: [
                                 TileLayer(
@@ -620,6 +713,19 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                                   userAgentPackageName: 'com.tesis.admin',
                                 ),
+                                if (_selectedPuntos.length > 1)
+                                  PolylineLayer(
+                                    polylines: [
+                                      Polyline(
+                                        points: _selectedPuntos
+                                            .map((p) => LatLng(
+                                                p.lactitud, p.longitud))
+                                            .toList(),
+                                        color: Colors.green.shade700,
+                                        strokeWidth: 4.0,
+                                      ),
+                                    ],
+                                  ),
                                 MarkerLayer(
                                   markers: [
                                     if (_currentPosition != null)
@@ -641,33 +747,33 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                           ),
                                         ),
                                       ),
-                                    ..._stops.asMap().entries.map((entry) {
+                                    ..._selectedPuntos.asMap().entries.map((entry) {
                                       final index = entry.key;
-                                      final stop = entry.value;
+                                      final punto = entry.value;
                                       return Marker(
                                         point: LatLng(
-                                            stop.latitude, stop.longitude),
-                                        width: 80,
-                                        height: 80,
+                                            punto.lactitud, punto.longitud),
+                                        width: 90,
+                                        height: 70,
                                         child: Column(
                                           children: [
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 4,
+                                                      horizontal: 5,
                                                       vertical: 2),
                                               decoration: BoxDecoration(
                                                 color: Colors.white,
                                                 borderRadius:
-                                                    BorderRadius.circular(4),
+                                                    BorderRadius.circular(6),
                                                 boxShadow: const [
                                                   BoxShadow(
-                                                      blurRadius: 2,
+                                                      blurRadius: 3,
                                                       color: Colors.black26)
                                                 ],
                                               ),
                                               child: Text(
-                                                '${index + 1}. ${stop.name}',
+                                                '${index + 1}. ${punto.nombre}',
                                                 style: const TextStyle(
                                                     fontSize: 10,
                                                     fontWeight:
@@ -675,8 +781,21 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
-                                            const Icon(Icons.location_on,
-                                                color: Colors.red, size: 30),
+                                            Icon(
+                                              index == 0
+                                                  ? Icons.location_on
+                                                  : (index ==
+                                                          _selectedPuntos.length - 1
+                                                      ? Icons.flag
+                                                      : Icons.pin_drop),
+                                              color: index == 0
+                                                  ? Colors.green.shade700
+                                                  : (index ==
+                                                          _selectedPuntos.length - 1
+                                                      ? Colors.red.shade700
+                                                      : Colors.orange.shade700),
+                                              size: 32,
+                                            ),
                                           ],
                                         ),
                                       );
@@ -700,7 +819,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    if (_stops.isEmpty)
+                    if (_selectedPuntos.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(32),
                         decoration: BoxDecoration(
@@ -712,8 +831,18 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                             Icon(Icons.add_location_alt_outlined,
                                 size: 48, color: Colors.grey.shade400),
                             const SizedBox(height: 8),
-                            Text('Aún no has agregado paradas',
+                            Text('Aún no has agregado paradas a esta ruta',
                                 style: TextStyle(color: Colors.grey.shade500)),
+                            const SizedBox(height: 8),
+                            ElevatedButton.icon(
+                              onPressed: _showSelectExistingStopDialog,
+                              icon: const Icon(Icons.add),
+                              label: const Text('Elegir de paradas guardadas'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green.shade700,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
                           ],
                         ),
                       )
@@ -721,11 +850,11 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                       ListView.separated(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _stops.length,
+                        itemCount: _selectedPuntos.length,
                         separatorBuilder: (context, index) =>
                             const SizedBox(height: 8),
                         itemBuilder: (context, index) {
-                          final stop = _stops[index];
+                          final punto = _selectedPuntos[index];
                           return Card(
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -734,30 +863,89 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                             ),
                             child: ListTile(
                               leading: CircleAvatar(
-                                backgroundColor: Colors.green.shade100,
+                                backgroundColor: index == 0
+                                    ? Colors.green.shade100
+                                    : (index == _selectedPuntos.length - 1
+                                        ? Colors.red.shade100
+                                        : Colors.orange.shade100),
                                 child: Text('${index + 1}',
                                     style: TextStyle(
-                                        color: Colors.green.shade800,
+                                        color: index == 0
+                                            ? Colors.green.shade800
+                                            : (index == _selectedPuntos.length - 1
+                                                ? Colors.red.shade800
+                                                : Colors.orange.shade800),
                                         fontWeight: FontWeight.bold)),
                               ),
-                              title: Text(stop.name,
-                                  style: GoogleFonts.poppins(
-                                      fontWeight: FontWeight.w500)),
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(punto.nombre,
+                                        style: GoogleFonts.poppins(
+                                            fontWeight: FontWeight.w600)),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.shade100,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'ID: ${punto.id}',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade700,
+                                          fontWeight: FontWeight.w500),
+                                    ),
+                                  ),
+                                ],
+                              ),
                               subtitle: Text(
-                                '${stop.latitude.toStringAsFixed(4)}, ${stop.longitude.toStringAsFixed(4)}',
+                                '${punto.ubicacion.isNotEmpty ? "${punto.ubicacion} • " : ""}${punto.lactitud.toStringAsFixed(4)}, ${punto.longitud.toStringAsFixed(4)}',
                                 style: const TextStyle(fontSize: 12),
                               ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline,
-                                    color: Colors.red),
-                                onPressed: () {
-                                  setState(() {
-                                    _stops.removeAt(index);
-                                    if (_stops.isEmpty) {
-                                      _originIdController.clear();
-                                    }
-                                  });
-                                },
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (index > 0)
+                                    IconButton(
+                                      icon: const Icon(Icons.arrow_upward,
+                                          size: 18),
+                                      tooltip: 'Subir',
+                                      onPressed: () {
+                                        setState(() {
+                                          final item =
+                                              _selectedPuntos.removeAt(index);
+                                          _selectedPuntos.insert(
+                                              index - 1, item);
+                                        });
+                                      },
+                                    ),
+                                  if (index < _selectedPuntos.length - 1)
+                                    IconButton(
+                                      icon: const Icon(Icons.arrow_downward,
+                                          size: 18),
+                                      tooltip: 'Bajar',
+                                      onPressed: () {
+                                        setState(() {
+                                          final item =
+                                              _selectedPuntos.removeAt(index);
+                                          _selectedPuntos.insert(
+                                              index + 1, item);
+                                        });
+                                      },
+                                    ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline,
+                                        color: Colors.red),
+                                    onPressed: () {
+                                      setState(() {
+                                        _selectedPuntos.removeAt(index);
+                                      });
+                                    },
+                                  ),
+                                ],
                               ),
                             ),
                           );
@@ -859,14 +1047,14 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                             ),
                                             ElevatedButton(
                                               onPressed: () {
-                                                dataProvider.assignRouteToUnit(
-                                                    unit.id, null);
+                                                dataProvider.unassignRouteFromUnit(
+                                                    unit.id);
                                                 Navigator.of(ctx).pop();
                                                 ScaffoldMessenger.of(context)
                                                     .showSnackBar(
                                                   const SnackBar(
                                                       content: Text(
-                                                          'Unidad desasignada de la ruta')),
+                                                          'Unidad desasignada')),
                                                 );
                                               },
                                               style: ElevatedButton.styleFrom(
@@ -874,7 +1062,8 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                                 foregroundColor: Colors.white,
                                                 elevation: 0,
                                               ),
-                                              child: const Text('Quitar'),
+                                              child:
+                                                  const Text('Desasignar'),
                                             ),
                                           ],
                                         ),
@@ -887,46 +1076,13 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                           );
                         },
                       ),
-                    ],
-                    const SizedBox(height: 32),
-                    ElevatedButton(
-                      onPressed: _isLoading ? null : _handleSave,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green.shade700,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 18),
-                        minimumSize: const Size(double.infinity, 0),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        elevation: 2,
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : Text(
-                              isEditing ? 'Guardar Cambios' : 'Crear Ruta',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 16, fontWeight: FontWeight.w600),
-                            ),
-                    ),
-                    if (isEditing) ...[
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: _isLoading
-                            ? null
-                            : () =>
-                                _showDeleteRouteDialog(context, dataProvider),
+                      const SizedBox(height: 24),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _showDeleteRouteDialog(context, dataProvider),
                         icon: const Icon(Icons.delete_outline),
-                        label: Text(
-                          'Eliminar Ruta',
-                          style: GoogleFonts.poppins(
-                              fontSize: 16, fontWeight: FontWeight.w600),
-                        ),
-                        style: ElevatedButton.styleFrom(
+                        label: const Text('Eliminar Ruta'),
+                        style: OutlinedButton.styleFrom(
                           backgroundColor: Colors.red,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 18),
