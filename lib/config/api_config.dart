@@ -1,3 +1,3 @@
 class ApiConfig {
-  static String baseUrl = 'https://indriver.onrender.com/';
+  static String baseUrl = 'https://indriver.onrender.com';
 }
