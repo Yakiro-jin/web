@@ -12,10 +12,12 @@ import '../../providers/data_provider.dart';
 /// modificar rol, estado y contraseña.
 class UserFormScreen extends StatefulWidget {
   final SystemUser? user;
+  final Cooperative? cooperative;
 
   const UserFormScreen({
     super.key,
     this.user,
+    this.cooperative,
   });
 
   @override
@@ -66,7 +68,21 @@ class _UserFormScreenState extends State<UserFormScreen> {
     _edadController = TextEditingController();
 
     if (widget.user != null) {
-      _selectedRol = widget.user!.rol;
+      // Asegurar que el rol del usuario exista en el dropdown (evita el assert
+      // de DropdownButton cuando el backend devuelve un rol distinto o vacío).
+      final userRol = widget.user!.rol.trim();
+      if (userRol.isEmpty) {
+        _selectedRol = _roles.first;
+      } else {
+        final matched = _roles.where(
+            (r) => r.toLowerCase() == userRol.toLowerCase()).toList();
+        if (matched.isNotEmpty) {
+          _selectedRol = matched.first;
+        } else {
+          _roles.add(userRol);
+          _selectedRol = userRol;
+        }
+      }
       _statusActivo = widget.user!.status;
 
       // Pre-select cooperativa based on existing user data
@@ -95,6 +111,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
           }
         }
       });
+    } else if (widget.cooperative != null) {
+      // Al crear desde el apartado de una cooperativa, preseleccionarla.
+      _selectedCooperativa = widget.cooperative;
     }
   }
 
@@ -206,6 +225,16 @@ class _UserFormScreenState extends State<UserFormScreen> {
   Widget build(BuildContext context) {
     final dataProvider = context.watch<DataProvider>();
     final cooperativas = dataProvider.cooperatives;
+
+    // Resolver la cooperativa seleccionada a la misma instancia de la lista
+    // de ítems para evitar errores de assert en el DropdownButton.
+    Cooperative? selectedCoop;
+    if (_selectedCooperativa != null) {
+      final matches = cooperativas
+          .where((c) => c.id == _selectedCooperativa!.id)
+          .toList();
+      if (matches.isNotEmpty) selectedCoop = matches.first;
+    }
 
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
@@ -334,7 +363,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
                           // --- Seleccionar Cooperativa ---
                           if (!isEditing) ...[
                             DropdownButtonFormField<Cooperative>(
-                              value: _selectedCooperativa,
+                              value: selectedCoop,
                               decoration: InputDecoration(
                                 labelText: 'Seleccionar Cooperativa',
                                 prefixIcon: const Icon(Icons.business,

@@ -311,7 +311,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ),
             _buildDetailItem(
               Icons.format_list_numbered,
-              'Total de Paradas (origen_id)',
+              'Total de Paradas',
               '${stops.length} ${stops.length == 1 ? "parada" : "paradas"}',
               Colors.orange.shade700,
             ),

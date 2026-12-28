@@ -63,7 +63,7 @@ class TransportRoute {
   final int fare; // maps to tarifa
   final String origin; // maps to origin / parada name
   final String destination; // maps to destination name
-  final int? originId; // maps to origen_id (numero de paradas según especificación)
+  final int? originId; // maps to origen_id (ID de control de la parada de origen)
   final int? destinationId; // maps to destino_id (deprecado/opcional)
   final String cooperativeId; // maps to cooperativa_id
   final List<int> paradas; // IDs de las paradas [3, 4, 5]
@@ -92,7 +92,7 @@ class TransportRoute {
       'descripcion': description,
       'tarifa': fare,
       'cooperativa_id': cooperativeId,
-      'origen_id': paradas.isNotEmpty ? paradas.length : (originId ?? 0),
+      'origen_id': paradas.isNotEmpty ? paradas.first : (originId ?? 0),
       'paradas': paradas,
       'stops': stops.map((s) => s.toJson()).toList(),
       'createdAt': createdAt.toIso8601String(),

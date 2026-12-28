@@ -11,12 +11,11 @@ import '../../models/viaje.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/data_provider.dart';
 import '../../widgets/route_card.dart';
-import '../../widgets/transport_unit_card.dart';
 import '../routes/route_form_screen.dart';
 import '../routes/route_detail_screen.dart';
 import '../users/user_form_screen.dart';
 import 'cooperative_form_screen.dart';
-import 'driver_form_screen.dart';
+import '../units/buses_tab.dart';
 import '../units/transport_unit_form_screen.dart';
 import '../viajes/viajes_tab.dart';
 import '../viajes/viaje_create_dialog.dart';
@@ -43,6 +42,8 @@ class _HomeScreenState extends State<HomeScreen>
   String? _selectedFilterRouteId;
   int _activeTabIndex = 0;
   LatLng? _mapCenterOverride;
+  bool _isRefreshingRoutes = false;
+  bool _isRefreshingUsers = false;
 
   /// Inicializa el estado base de la pantalla antes de construir la UI.
   @override
@@ -98,7 +99,7 @@ class _HomeScreenState extends State<HomeScreen>
       } else {
         dp.stopViajesPolling();
       }
-      if (newIndex == 6) {
+      if (newIndex == 5) {
         dp.refreshPuntosControl();
       }
     }
@@ -109,7 +110,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// el estado visual con el índice de la pestaña seleccionada.
   void _initTabController() {
     if (_tabController == null) {
-      _tabController = TabController(length: 7, vsync: this);
+      _tabController = TabController(length: 6, vsync: this);
       _tabController!.addListener(() {
         if (!mounted) return;
         if (!_tabController!.indexIsChanging &&
@@ -126,6 +127,132 @@ class _HomeScreenState extends State<HomeScreen>
     context.read<DataProvider>().stopViajesPolling();
     _tabController?.dispose();
     super.dispose();
+  }
+
+  /// Recarga las rutas desde el API y muestra el resultado al usuario.
+  Future<void> _refreshRoutes() async {
+    if (_isRefreshingRoutes) return;
+    setState(() => _isRefreshingRoutes = true);
+    try {
+      await context.read<DataProvider>().refreshRoutes();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Rutas actualizadas')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudieron actualizar las rutas'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRefreshingRoutes = false);
+    }
+  }
+
+  /// Recarga y enriquece los usuarios del sistema desde el API.
+  Future<void> _refreshUsers() async {
+    if (_isRefreshingUsers) return;
+    setState(() => _isRefreshingUsers = true);
+    try {
+      await context.read<DataProvider>().refreshUsuarios();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Usuarios actualizados')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRefreshingUsers = false);
+    }
+  }
+
+  /// Encabezado reutilizable para las secciones con botón de actualizar.
+  Widget _buildSectionHeader({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required bool isRefreshing,
+    required VoidCallback onRefresh,
+  }) {
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.poppins(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: const Color(0xFF1A1F2B),
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: isRefreshing ? null : onRefresh,
+              icon: isRefreshing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(
+                'Actualizar',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF1A1F2B),
+                side: BorderSide(color: Colors.grey.shade300),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Muestra un cuadro de confirmación antes de borrar una cooperativa.
@@ -522,10 +649,6 @@ class _HomeScreenState extends State<HomeScreen>
                       label: Text('Buses'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.people_alt_outlined),
-                      label: Text('Personas'),
-                    ),
-                    NavigationRailDestination(
                       icon: Icon(Icons.person_outline),
                       label: Text('Usuarios'),
                     ),
@@ -551,8 +674,7 @@ class _HomeScreenState extends State<HomeScreen>
                           children: [
                             _buildDashboardTab(dataProvider, activeCooperative),
                             _buildRoutesTab(dataProvider, activeCooperative),
-                            _buildBusesTab(dataProvider, activeCooperative),
-                            _buildDriversTab(dataProvider, activeCooperative),
+                            BusesTab(cooperative: activeCooperative),
                             _buildUsersTab(dataProvider, activeCooperative),
                             ViajesTab(
                               cooperative: activeCooperative,
@@ -673,7 +795,6 @@ class _HomeScreenState extends State<HomeScreen>
                 Tab(text: 'DASHBOARD', icon: Icon(Icons.dashboard_outlined)),
                 Tab(text: 'RUTAS', icon: Icon(Icons.route_outlined)),
                 Tab(text: 'BUSES', icon: Icon(Icons.directions_bus_outlined)),
-                Tab(text: 'PERSONAS', icon: Icon(Icons.people_alt_outlined)),
                 Tab(text: 'USUARIOS', icon: Icon(Icons.person_outline)),
                 Tab(text: 'VIAJES', icon: Icon(Icons.commute_outlined)),
                 Tab(text: 'PARADAS', icon: Icon(Icons.place_outlined)),
@@ -685,8 +806,7 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               _buildDashboardTab(dataProvider, activeCooperative),
               _buildRoutesTab(dataProvider, activeCooperative),
-              _buildBusesTab(dataProvider, activeCooperative),
-              _buildDriversTab(dataProvider, activeCooperative),
+              BusesTab(cooperative: activeCooperative),
               _buildUsersTab(dataProvider, activeCooperative),
               ViajesTab(
                 cooperative: activeCooperative,
@@ -701,10 +821,34 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Construye la vista de rutas para la cooperativa seleccionada.
+  /// Construye la vista de rutas con su cabecera y botón de actualizar.
+  Widget _buildRoutesTab(DataProvider dataProvider, Cooperative cooperative) {
+    final routes = dataProvider.getRoutesByCooperative(cooperative.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSectionHeader(
+          title: 'Rutas',
+          subtitle:
+              '${routes.length} ${routes.length == 1 ? 'ruta' : 'rutas'} en la cooperativa',
+          icon: Icons.route_outlined,
+          color: Colors.green.shade700,
+          isRefreshing: _isRefreshingRoutes,
+          onRefresh: _refreshRoutes,
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: _buildRoutesContent(dataProvider, cooperative),
+        ),
+      ],
+    );
+  }
+
+  /// Construye el contenido (lista/vacío) de las rutas de la cooperativa.
   /// Obtiene las rutas asociadas, verifica si hay contenido y muestra tarjetas con la
   /// información relevante y la posibilidad de editar cada ruta.
-  Widget _buildRoutesTab(DataProvider dataProvider, Cooperative cooperative) {
+  Widget _buildRoutesContent(
+      DataProvider dataProvider, Cooperative cooperative) {
     final routes = dataProvider.getRoutesByCooperative(cooperative.id);
     final isDesktop = MediaQuery.of(context).size.width > 900;
 
@@ -816,292 +960,41 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Construye la vista de buses o unidades de transporte.
-  /// Reúne las unidades de la cooperativa, resuelve el nombre del conductor asignado y
-  /// muestra una tarjeta por cada bus para permitir su edición o revisión rápida.
-  Widget _buildBusesTab(DataProvider dataProvider, Cooperative cooperative) {
-    final units = dataProvider.getUnitsByCooperative(cooperative.id);
-    final isDesktop = MediaQuery.of(context).size.width > 900;
-
-    if (units.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.directions_bus_outlined,
-                  size: 64, color: Colors.orange.shade300),
-            ),
-            const SizedBox(height: 24),
-            Text('No hay buses registrados',
-                style: GoogleFonts.poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey.shade700)),
-            const SizedBox(height: 8),
-            Text('Registra un bus y asígnale un conductor',
-                style: GoogleFonts.poppins(
-                    fontSize: 14, color: Colors.grey.shade500)),
-          ],
+  /// Construye la vista de usuarios con su cabecera y botón de actualizar.
+  Widget _buildUsersTab(DataProvider dataProvider, Cooperative cooperative) {
+    final users = dataProvider.getSystemUsersByCooperative(
+      cooperative.id,
+      cooperativeName: cooperative.name,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSectionHeader(
+          title: 'Usuarios',
+          subtitle:
+              '${users.length} ${users.length == 1 ? 'usuario' : 'usuarios'} en la cooperativa',
+          icon: Icons.people_outline_rounded,
+          color: Colors.teal.shade700,
+          isRefreshing: _isRefreshingUsers,
+          onRefresh: _refreshUsers,
         ),
-      );
-    }
-
-    Widget buildUnitCard(dynamic unit) {
-      final activeViaje = dataProvider.getViajeByVehiculo(unit.plate);
-      
-      String? driverName;
-      String? routeName;
-      
-      if (activeViaje != null) {
-        driverName = activeViaje.usuarioUsername;
-        routeName = activeViaje.rutaNombre ?? activeViaje.rutaNumero;
-      }
-      
-      // Fallback a asignación local si no hay viaje o no vienen los datos en el viaje
-      if (driverName == null || driverName.isEmpty) {
-        final matchingDrivers =
-            dataProvider.drivers.where((d) => d.id == unit.driverId);
-        driverName = matchingDrivers.isNotEmpty
-            ? '${matchingDrivers.first.name} ${matchingDrivers.first.lastName}'
-            : null;
-      }
-      if (routeName == null || routeName.isEmpty) {
-        final matchingRoutes = dataProvider.routes.where((r) => r.id == unit.routeId);
-        routeName = matchingRoutes.isNotEmpty ? matchingRoutes.first.name : null;
-      }
-
-      return TransportUnitCard(
-        unit: unit,
-        driverName: driverName,
-        routeName: routeName,
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => TransportUnitFormScreen(
-                cooperativeId: cooperative.id,
-                unit: unit,
-              ),
-            ),
-          );
-        },
-      );
-    }
-
-    if (isDesktop) {
-      return GridView.builder(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 450,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          childAspectRatio: 2.2,
+        const SizedBox(height: 12),
+        Expanded(
+          child: _buildUsersContent(dataProvider, cooperative),
         ),
-        itemCount: units.length,
-        padding: const EdgeInsets.all(12),
-        itemBuilder: (context, index) {
-          return buildUnitCard(units[index]);
-        },
-      );
-    }
-
-    return ListView.builder(
-      itemCount: units.length,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      itemBuilder: (context, index) {
-        return buildUnitCard(units[index]);
-      },
+      ],
     );
   }
 
-  /// Construye la vista de conductores para la cooperativa activa.
-  /// Muestra una tarjeta con los datos personales del conductor y ofrece acciones de edición
-  /// o eliminación desde un menú contextual.
-  Widget _buildDriversTab(DataProvider dataProvider, Cooperative cooperative) {
-    final drivers = dataProvider.getDriversByCooperative(cooperative.id);
-    final isDesktop = MediaQuery.of(context).size.width > 900;
-
-    if (drivers.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.people_outline_rounded,
-                  size: 64, color: Colors.blue.shade300),
-            ),
-            const SizedBox(height: 24),
-            Text('No hay usuarios registrados',
-                style: GoogleFonts.poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey.shade700)),
-            const SizedBox(height: 8),
-            Text('Registra los usuarios de la cooperativa aquí',
-                style: GoogleFonts.poppins(
-                    fontSize: 14, color: Colors.grey.shade500)),
-          ],
-        ),
-      );
-    }
-
-    Widget buildDriverCard(dynamic driver) {
-      return Card(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) => DriverFormScreen(
-                  cooperativeId: cooperative.id,
-                  driver: driver,
-                ),
-              ),
-            );
-          },
-          child: ListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: CircleAvatar(
-              backgroundColor: Colors.blue.shade100,
-              radius: 24,
-              child: Icon(Icons.person, color: Colors.blue.shade800, size: 28),
-            ),
-            title: Text(
-              '${driver.name} ${driver.lastName}',
-              style:
-                  GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 4.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.badge_outlined,
-                              size: 14, color: Colors.grey),
-                          const SizedBox(width: 4),
-                          Flexible(
-                              child: Text('C.I. ${driver.id}',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Colors.grey.shade600))),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.phone, size: 14, color: Colors.grey),
-                          const SizedBox(width: 4),
-                          Flexible(
-                              child: Text(driver.phone,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Colors.grey.shade600))),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.email_outlined,
-                              size: 14, color: Colors.grey),
-                          const SizedBox(width: 4),
-                          Flexible(
-                              child: Text(driver.email,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Colors.grey.shade600))),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.cake_outlined,
-                              size: 14, color: Colors.grey),
-                          const SizedBox(width: 4),
-                          Flexible(
-                              child: Text('${driver.age} años',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Colors.grey.shade600))),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (isDesktop) {
-      return GridView.builder(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 450,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          childAspectRatio: 2.2,
-        ),
-        itemCount: drivers.length,
-        padding: const EdgeInsets.all(12),
-        itemBuilder: (context, index) {
-          return buildDriverCard(drivers[index]);
-        },
-      );
-    }
-
-    return ListView.builder(
-      itemCount: drivers.length,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      itemBuilder: (context, index) {
-        return buildDriverCard(drivers[index]);
-      },
-    );
-  }
-
-  /// Construye la vista de usuarios del sistema.
+  /// Construye el contenido (lista/vacío) de los usuarios del sistema.
   /// Obtiene todos los usuarios, consulta su cedula_id (persona) y muestra únicamente los usuarios
   /// cuya persona pertenece a la cooperativa activa seleccionada.
-  Widget _buildUsersTab(DataProvider dataProvider, Cooperative cooperative) {
-    final users = dataProvider.systemUsers.where((u) {
-      // 1. Coincidencia directa por id o nombre de cooperativa
-      if (u.cooperativaId.isNotEmpty) {
-        if (u.cooperativaId.toLowerCase() == cooperative.id.toLowerCase() ||
-            u.cooperativaId.toLowerCase() == cooperative.name.toLowerCase()) {
-          return true;
-        }
-      }
-      // 2. Si el usuario tiene cédula, buscar la Persona (driver) correspondiente
-      if (u.cedula.isNotEmpty) {
-        final personas = dataProvider.drivers.where((d) => d.id == u.cedula).toList();
-        if (personas.isNotEmpty) {
-          return personas.first.cooperativeId == cooperative.id;
-        }
-      }
-      return false;
-    }).toList();
+  Widget _buildUsersContent(
+      DataProvider dataProvider, Cooperative cooperative) {
+    final users = dataProvider.getSystemUsersByCooperative(
+      cooperative.id,
+      cooperativeName: cooperative.name,
+    );
     final isDesktop = MediaQuery.of(context).size.width > 900;
 
     if (users.isEmpty) {
@@ -1497,27 +1390,11 @@ class _HomeScreenState extends State<HomeScreen>
       );
     } else if (_activeTabIndex == 3) {
       return FloatingActionButton.extended(
-        key: const ValueKey('fab_driver'),
-        onPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) =>
-                  DriverFormScreen(cooperativeId: cooperative.id),
-            ),
-          );
-        },
-        backgroundColor: Colors.blue.shade800,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.person_add),
-        label: const Text('Nueva Persona'),
-      );
-    } else if (_activeTabIndex == 4) {
-      return FloatingActionButton.extended(
         key: const ValueKey('fab_system_user'),
         onPressed: () {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (context) => const UserFormScreen(),
+              builder: (context) => UserFormScreen(cooperative: cooperative),
             ),
           );
         },
@@ -1526,7 +1403,7 @@ class _HomeScreenState extends State<HomeScreen>
         icon: const Icon(Icons.person_add_alt_1),
         label: const Text('Nuevo Usuario'),
       );
-    } else if (_activeTabIndex == 5) {
+    } else if (_activeTabIndex == 4) {
       return FloatingActionButton.extended(
         key: const ValueKey('fab_viaje'),
         onPressed: () {
@@ -1540,7 +1417,7 @@ class _HomeScreenState extends State<HomeScreen>
         icon: const Icon(Icons.add),
         label: const Text('Nuevo Viaje'),
       );
-    } else if (_activeTabIndex == 6) {
+    } else if (_activeTabIndex == 5) {
       return FloatingActionButton.extended(
         key: const ValueKey('fab_parada'),
         onPressed: () {

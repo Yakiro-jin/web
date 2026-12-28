@@ -1,18 +1,13 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../models/transport_unit.dart';
-import '../../models/driver.dart';
-import '../../models/route.dart';
 import '../../providers/data_provider.dart';
-import '../../models/cooperative.dart';
-import '../viajes/viaje_create_dialog.dart';
-
 
 /// Formulario para crear o editar una unidad de transporte.
-/// Permite registrar la placa, el modelo, el color, el año de fabricación y luego
-/// gestionar la asignación de conductores y rutas desde la misma pantalla.
+/// Permite registrar la placa, el modelo, el color y el año de fabricación.
+/// La asignación de conductor y ruta se gestiona desde el módulo de Viajes.
 class TransportUnitFormScreen extends StatefulWidget {
   final String cooperativeId;
   final TransportUnit? unit;
@@ -72,49 +67,62 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
     setState(() => _isLoading = true);
 
     final dataProvider = context.read<DataProvider>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
 
     // Format year as ISO date string: YYYY-01-01T00:00:00.000Z
     final yearVal = _yearController.text.trim();
     final isoDateStr = '$yearVal-01-01T00:00:00.000Z';
 
-    if (widget.unit == null) {
-      // Create new
-      await dataProvider.addTransportUnit(
-        plate: _plateController.text.trim(),
-        model: _modelController.text.trim(),
-        color: _colorController.text.trim(),
-        yearOfManufacture: isoDateStr,
-        cooperativeId: widget.cooperativeId,
+    try {
+      if (widget.unit == null) {
+        // Create new
+        await dataProvider.addTransportUnit(
+          plate: _plateController.text.trim(),
+          model: _modelController.text.trim(),
+          color: _colorController.text.trim(),
+          yearOfManufacture: isoDateStr,
+          cooperativeId: widget.cooperativeId,
+        );
+      } else {
+        // Update existing
+        await dataProvider.updateTransportUnit(
+          id: widget.unit!.id,
+          model: _modelController.text.trim(),
+          color: _colorController.text.trim(),
+          yearOfManufacture: isoDateStr,
+          cooperativeId: widget.cooperativeId,
+        );
+      }
+
+      if (!mounted) return;
+
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(widget.unit == null
+              ? 'Unidad creada exitosamente'
+              : 'Unidad actualizada exitosamente'),
+        ),
       );
-    } else {
-      // Update existing
-      await dataProvider.updateTransportUnit(
-        id: widget.unit!.id,
-        model: _modelController.text.trim(),
-        color: _colorController.text.trim(),
-        yearOfManufacture: isoDateStr,
-        cooperativeId: widget.cooperativeId,
-        routeId: widget.unit!.routeId,
-        driverId: widget.unit!.driverId,
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Error al guardar la unidad: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
-
-    if (!mounted) return;
-
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(widget.unit == null
-            ? 'Unidad creada exitosamente'
-            : 'Unidad actualizada exitosamente'),
-      ),
-    );
   }
 
   /// Muestra un diálogo de confirmación antes de eliminar la unidad.
   /// Se encarga de informar al usuario del impacto de esta acción y luego
   /// delega la eliminación al provider correspondiente.
   void _showDeleteUnitDialog(BuildContext context, DataProvider dataProvider) {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -129,13 +137,25 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
-            onPressed: () {
-              dataProvider.deleteTransportUnit(widget.unit!.id);
-              Navigator.of(ctx).pop(); // Cierra el diálogo
-              Navigator.of(context).pop(); // Cierra el formulario de edición
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Unidad eliminada')),
-              );
+            onPressed: () async {
+              try {
+                await dataProvider.deleteTransportUnit(widget.unit!.id);
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop(); // Cierra el diálogo
+                navigator.pop(); // Cierra el formulario de edición
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Unidad eliminada')),
+                );
+              } catch (e) {
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop();
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text('Error al eliminar la unidad: $e'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
@@ -149,210 +169,10 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
     );
   }
 
-  /// Muestra un diálogo con los conductores registrados en la cooperativa actual.
-  /// Permite seleccionar uno y asignarlo a la unidad de transporte desde la misma vista.
-  void _showDriverSelectionDialog(
-      BuildContext context, DataProvider dataProvider) {
-    // Los usuarios ya se obtienen por cooperativa desde el API, solo filtramos por rol
-    final conductores = dataProvider.systemUsers.where((u) {
-      return u.rol.toLowerCase() == 'conductor';
-    }).toList();
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text(
-            'Asignar Conductor a Unidad ${widget.unit!.plate}',
-            style:
-                GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18),
-          ),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: conductores.isEmpty
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.person_off_rounded,
-                          size: 48, color: Colors.grey),
-                      const SizedBox(height: 16),
-                      Text(
-                        'No hay usuarios con rol "conductor" en esta cooperativa.',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.poppins(color: Colors.grey.shade600),
-                      ),
-                    ],
-                  )
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: conductores.length,
-                    itemBuilder: (context, index) {
-                      final conductor = conductores[index];
-
-                      // Buscamos la versión más actualizada de la unidad desde el dataProvider reactivo
-                      final currentUnitState = dataProvider.units.firstWhere(
-                        (u) => u.id == widget.unit!.id,
-                        orElse: () => widget.unit!,
-                      );
-                      // Since we store SystemUser.id or SystemUser.username, let's use id. 
-                      // (Wait, driverId in unit currently expects id of driver. Let's use SystemUser id for now)
-                      final isCurrent = currentUnitState.driverId == conductor.id;
-
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: isCurrent
-                              ? Colors.green.shade100
-                              : Colors.grey.shade100,
-                          child: Icon(
-                            Icons.person,
-                            color: isCurrent
-                                ? Colors.green.shade800
-                                : Colors.grey.shade700,
-                          ),
-                        ),
-                        title: Text(
-                          conductor.nombre.isNotEmpty ? '${conductor.nombre} ${conductor.apellido}' : conductor.username,
-                          style: GoogleFonts.poppins(
-                            fontWeight:
-                                isCurrent ? FontWeight.bold : FontWeight.normal,
-                          ),
-                        ),
-                        subtitle: Text(conductor.correo.isNotEmpty ? conductor.correo : 'Sin correo'),
-                        trailing: isCurrent
-                            ? const Icon(Icons.check_circle,
-                                color: Colors.green)
-                            : null,
-                        onTap: () {
-                          // Asignamos el conductor (SystemUser.id) a la unidad
-                          dataProvider.assignDriverToUnit(
-                              widget.unit!.id, conductor.id);
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content:
-                                    Text('Usuario conductor asignado')),
-                          );
-                        },
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cerrar'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// Muestra un diálogo con las rutas disponibles para la cooperativa.
-  /// Esto permite asignar una ruta a la unidad y, además, iniciar el seguimiento del viaje.
-  void _showRouteSelectionDialog(
-      BuildContext context, DataProvider dataProvider) {
-    final routes = dataProvider.getRoutesByCooperative(widget.cooperativeId);
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text(
-            'Asignar Ruta a Unidad ${widget.unit!.plate}',
-            style:
-                GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18),
-          ),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: routes.isEmpty
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.route_outlined,
-                          size: 48, color: Colors.grey),
-                      const SizedBox(height: 16),
-                      Text(
-                        'No hay rutas registradas en esta cooperativa.',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.poppins(color: Colors.grey.shade600),
-                      ),
-                    ],
-                  )
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: routes.length,
-                    itemBuilder: (context, index) {
-                      final route = routes[index];
-
-                      final currentUnitState = dataProvider.units.firstWhere(
-                        (u) => u.id == widget.unit!.id,
-                        orElse: () => widget.unit!,
-                      );
-                      final isCurrent = currentUnitState.routeId == route.id;
-
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: isCurrent
-                              ? Colors.green.shade100
-                              : Colors.grey.shade100,
-                          child: Icon(
-                            Icons.route,
-                            color: isCurrent
-                                ? Colors.green.shade800
-                                : Colors.grey.shade700,
-                          ),
-                        ),
-                        title: Text(
-                          route.name,
-                          style: GoogleFonts.poppins(
-                            fontWeight:
-                                isCurrent ? FontWeight.bold : FontWeight.normal,
-                          ),
-                        ),
-                        subtitle:
-                            Text('${route.origin} → ${route.destination}'),
-                        trailing: isCurrent
-                            ? const Icon(Icons.check_circle,
-                                color: Colors.green)
-                            : null,
-                        onTap: () async {
-                          dataProvider.assignRouteToUnit(
-                              widget.unit!.id, route.id);
-
-                          if (!ctx.mounted || !context.mounted) return;
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content: Text(
-                                    'Unidad asignada a ruta')),
-                          );
-                        },
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cerrar'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// Construye la vista completa de la unidad de transporte.
-  /// Incluye sus datos principales, la gestión de conductor asignado y la ruta relacionada,
-  /// ofreciendo una experiencia centralizada para administrar el vehículo.
+  /// Construye la vista completa de la unidad de transporte con sus datos
+  /// principales y la opción de eliminarla cuando se está editando.
   @override
   Widget build(BuildContext context) {
-    // Obtenemos DataProvider de forma reactiva para actualizar la UI en cambios de asignación o borrado
     final dataProvider = Provider.of<DataProvider>(context);
     final isEditing = widget.unit != null;
 
@@ -442,354 +262,7 @@ class _TransportUnitFormScreenState extends State<TransportUnitFormScreen> {
                         ),
                       ),
                     ),
-                    // Si estamos editando un bus/unidad existente, mostramos la sección para gestionar su conductor
-                    if (isEditing) ...[
-                      const SizedBox(height: 24),
-                      // Fila de cabecera para la sección de Conductor Asignado
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _buildSectionTitle(
-                              'Conductor Asignado', Icons.person_outline),
-                          // Botón para asignar un conductor abriendo el diálogo de selección
-                          TextButton.icon(
-                            onPressed: () => _showDriverSelectionDialog(
-                                context, dataProvider),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('Asignar'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.orange.shade800,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      // Builder reactivo para consultar el estado del conductor asignado a esta unidad
-                      Builder(
-                        builder: (context) {
-                          // Obtenemos el estado actual del bus desde la lista reactiva de unidades en el DataProvider
-                          final currentUnit = dataProvider.units.firstWhere(
-                            (u) => u.id == widget.unit!.id,
-                            orElse: () => widget.unit!,
-                          );
-
-                          // Si no hay un conductor asignado, mostramos una advertencia visual bonita
-                          if (currentUnit.driverId == null ||
-                              currentUnit.driverId!.isEmpty) {
-                            return Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade100,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Column(
-                                children: [
-                                  Icon(Icons.person_off_outlined,
-                                      size: 40, color: Colors.grey.shade400),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Sin conductor asignado',
-                                    style: TextStyle(
-                                        color: Colors.red.shade400,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }
-
-                          // Buscamos primero en systemUsers (driverId = SystemUser.id)
-                          final assignedSysUser = dataProvider.systemUsers.where(
-                            (u) => u.id == currentUnit.driverId || u.username == currentUnit.driverId,
-                          ).toList();
-                          // Fallback a drivers (Persona) si no se encontró en systemUsers
-                          final driver = dataProvider.drivers.firstWhere(
-                            (d) => d.id == currentUnit.driverId,
-                            orElse: () => Driver(
-                              id: currentUnit.driverId!,
-                              name: 'Conductor',
-                              lastName: 'No Encontrado',
-                              email: '',
-                              phone: '',
-                              age: 0,
-                              cooperativeId: widget.cooperativeId,
-                              createdAt: DateTime.now(),
-                            ),
-                          );
-                          final conductorNombre = assignedSysUser.isNotEmpty
-                            ? (assignedSysUser.first.nombre.isNotEmpty
-                                ? '${assignedSysUser.first.nombre} ${assignedSysUser.first.apellido}'.trim()
-                                : assignedSysUser.first.username)
-                            : '${driver.name} ${driver.lastName}'.trim();
-                          final conductorSubtitle = assignedSysUser.isNotEmpty
-                            ? (assignedSysUser.first.correo.isNotEmpty ? assignedSysUser.first.correo : assignedSysUser.first.username)
-                            : 'Telf: ${driver.phone}';
-
-                          // Mostramos la tarjeta del conductor asignado con opción de quitarlo
-                          return Card(
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(color: Colors.grey.shade200),
-                            ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: Colors.green.shade100,
-                                child: Icon(Icons.person,
-                                    color: Colors.green.shade800),
-                              ),
-                              title: Text(
-                                conductorNombre,
-                                style: GoogleFonts.poppins(
-                                    fontWeight: FontWeight.w500),
-                              ),
-                              subtitle: Text(conductorSubtitle),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.person_remove,
-                                    color: Colors.red),
-                                tooltip: 'Quitar Conductor',
-                                onPressed: () {
-                                  // Diálogo de confirmación antes de desasignar al conductor del bus
-                                  showDialog(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      title: Text('Confirmar desasignación',
-                                          style: GoogleFonts.poppins(
-                                              fontWeight: FontWeight.bold)),
-                                      content: Text(
-                                          '¿Está seguro de quitar al conductor "${driver.name}" de esta unidad?'),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(16)),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.of(ctx).pop(),
-                                          child: const Text('Cancelar'),
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () {
-                                            // Desasignamos al conductor pasando null como driverId
-                                            dataProvider.assignDriverToUnit(
-                                                widget.unit!.id, null);
-                                            Navigator.of(ctx).pop();
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                              const SnackBar(
-                                                  content: Text(
-                                                      'Conductor desasignado de la unidad')),
-                                            );
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.red,
-                                            foregroundColor: Colors.white,
-                                            elevation: 0,
-                                          ),
-                                          child: const Text('Quitar'),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      // --- SECCIÓN RUTA ASIGNADA ---
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _buildSectionTitle(
-                              'Ruta Asignada', Icons.route_outlined),
-                          TextButton.icon(
-                            onPressed: () => _showRouteSelectionDialog(
-                                context, dataProvider),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('Asignar'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.orange.shade800,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Builder(
-                        builder: (context) {
-                          final currentUnit = dataProvider.units.firstWhere(
-                            (u) => u.id == widget.unit!.id,
-                            orElse: () => widget.unit!,
-                          );
-
-                          if (currentUnit.routeId == null ||
-                              currentUnit.routeId!.isEmpty) {
-                            return Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade100,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Column(
-                                children: [
-                                  Icon(Icons.route_outlined,
-                                      size: 40, color: Colors.grey.shade400),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Sin ruta asignada',
-                                    style: TextStyle(
-                                        color: Colors.red.shade400,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }
-
-                          // Buscar detalles de la ruta asignada
-                          final route = dataProvider.routes.firstWhere(
-                            (r) => r.id == currentUnit.routeId,
-                            orElse: () => TransportRoute(
-                              id: currentUnit.routeId!,
-                              name: 'Ruta No Encontrada',
-                              description: '',
-                              fare: 0,
-                              origin: '',
-                              destination: '',
-                              cooperativeId: widget.cooperativeId,
-                              stops: [],
-                              createdAt: DateTime.now(),
-                            ),
-                          );
-
-                          return Card(
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(color: Colors.grey.shade200),
-                            ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: Colors.orange.shade100,
-                                child: Icon(Icons.route,
-                                    color: Colors.orange.shade800),
-                              ),
-                              title: Text(
-                                route.name,
-                                style: GoogleFonts.poppins(
-                                    fontWeight: FontWeight.w500),
-                              ),
-                              subtitle: Text(
-                                  '${route.origin} → ${route.destination}'),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.link_off,
-                                    color: Colors.red),
-                                tooltip: 'Quitar Ruta',
-                                onPressed: () {
-                                  showDialog(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      title: Text('Confirmar desasignación',
-                                          style: GoogleFonts.poppins(
-                                              fontWeight: FontWeight.bold)),
-                                      content: Text(
-                                          '¿Está seguro de quitar la ruta "${route.name}" de esta unidad?'),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(16)),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.of(ctx).pop(),
-                                          child: const Text('Cancelar'),
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () {
-                                            dataProvider.assignRouteToUnit(
-                                                widget.unit!.id, null);
-                                            Navigator.of(ctx).pop();
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                              const SnackBar(
-                                                  content: Text(
-                                                      'Ruta desasignada de la unidad')),
-                                            );
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.red,
-                                            foregroundColor: Colors.white,
-                                            elevation: 0,
-                                          ),
-                                          child: const Text('Quitar'),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: 32),
-                    // New Create Viaje button
-                    if (isEditing)
-                      Consumer<DataProvider>(
-                        builder: (context, dp, _) {
-                          final currentUnitState = dp.units.firstWhere(
-                            (u) => u.id == widget.unit!.id,
-                            orElse: () => widget.unit!,
-                          );
-                          
-                          final hasDriverAndRoute = currentUnitState.driverId != null && 
-                                                    currentUnitState.routeId != null;
-
-                          if (!hasDriverAndRoute) return const SizedBox.shrink();
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              ElevatedButton.icon(
-                                icon: const Icon(Icons.play_circle_fill),
-                                label: const Text('Iniciar Nuevo Viaje'),
-                                onPressed: () async {
-                                  final coop = dp.cooperatives.firstWhere(
-                                    (c) => c.id == widget.cooperativeId,
-                                    orElse: () => Cooperative(
-                                      id: widget.cooperativeId,
-                                      name: widget.cooperativeId,
-                                      description: '',
-                                      location: '',
-                                      schedule: '',
-                                      createdAt: DateTime.now(),
-                                    ),
-                                  );
-                                  await ViajeCreateDialog.show(
-                                    context,
-                                    cooperative: coop,
-                                    initialVehiculoPlaca: currentUnitState.plate,
-                                  );
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.green.shade600,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 18),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  elevation: 2,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                            ],
-                          );
-                        }
-                      ),
+                    const SizedBox(height: 20),
                     // Botón principal para Guardar/Actualizar los detalles del bus
                     ElevatedButton(
                       onPressed: _isLoading ? null : _handleSave,

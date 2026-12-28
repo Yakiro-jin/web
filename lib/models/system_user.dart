@@ -84,10 +84,18 @@ class SystemUser {
     String extractedCoop = '';
     if (json['cooperativa_id'] != null) {
       if (json['cooperativa_id'] is Map) {
-        extractedCoop = (json['cooperativa_id']['rif_cooperativa'] ?? '').toString();
+        extractedCoop = (json['cooperativa_id']['rif_cooperativa'] ??
+                json['cooperativa_id']['id'] ??
+                json['cooperativa_id']['nombre'] ??
+                '')
+            .toString();
       } else {
         extractedCoop = json['cooperativa_id'].toString();
       }
+    } else if (json['cooperativa'] is Map) {
+      final coop = json['cooperativa'] as Map;
+      extractedCoop = (coop['rif_cooperativa'] ?? coop['id'] ?? coop['nombre'] ?? '')
+          .toString();
     } else if (json['cooperativa_rif'] != null) {
       extractedCoop = json['cooperativa_rif'].toString();
     } else if (json['cooperativa_nombre'] != null) {

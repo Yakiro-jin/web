@@ -67,7 +67,9 @@ class TransportUnit {
     String? yearOfManufacture,
     String? cooperativeId,
     String? driverId,
+    bool clearDriverId = false,
     String? routeId,
+    bool clearRouteId = false,
     DateTime? createdAt,
   }) {
     return TransportUnit(
@@ -77,8 +79,8 @@ class TransportUnit {
       color: color ?? this.color,
       yearOfManufacture: yearOfManufacture ?? this.yearOfManufacture,
       cooperativeId: cooperativeId ?? this.cooperativeId,
-      driverId: driverId ?? this.driverId,
-      routeId: routeId ?? this.routeId,
+      driverId: clearDriverId ? null : (driverId ?? this.driverId),
+      routeId: clearRouteId ? null : (routeId ?? this.routeId),
       createdAt: createdAt ?? this.createdAt,
     );
   }

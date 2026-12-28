@@ -1,152 +1,212 @@
 import 'package:flutter/material.dart';
-import '../../models/transport_unit.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../models/transport_unit.dart';
 
+/// Tarjeta que resume la información de una unidad de transporte (bus).
+/// Muestra la placa, modelo, color, año, estado (en viaje/disponible),
+/// la ruta y el conductor asignados, y permite abrir su edición o eliminarla.
 class TransportUnitCard extends StatelessWidget {
-  final TransportUnit unit; // Modelo de datos que representa la unidad de transporte
-  final String? driverName; // Nombre completo del conductor asignado (puede ser nulo)
-  final String? routeName; // Nombre de la ruta asignada (puede ser nulo)
-  final VoidCallback onTap; // Callback que se ejecuta al presionar la tarjeta completa
+  final TransportUnit unit;
+  final String? driverName;
+  final String? routeName;
+  final bool isOnTrip;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
 
   const TransportUnitCard({
     super.key,
     required this.unit,
     this.driverName,
     this.routeName,
-    required this.onTap, // onTap ahora es requerido para abrir la edición directamente
+    this.isOnTrip = false,
+    required this.onTap,
+    this.onDelete,
   });
+
+  String get _displayYear {
+    final raw = unit.yearOfManufacture.trim();
+    if (raw.isEmpty) return '';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed != null) return parsed.year.toString();
+    return raw;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final subtitleParts = <String>[
+      unit.model.trim(),
+      unit.color.trim(),
+      if (_displayYear.isNotEmpty) _displayYear,
+    ].where((part) => part.isNotEmpty).toList();
+    final subtitle = subtitleParts.isEmpty
+        ? 'Sin detalles registrados'
+        : subtitleParts.join(' • ');
+
+    final hasRoute = (routeName ?? '').trim().isNotEmpty;
+    final hasDriver = (driverName ?? '').trim().isNotEmpty;
+
     return Card(
-      elevation: 2,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      elevation: 0,
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.grey.shade200),
       ),
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap, // Acción al presionar directamente la tarjeta
-        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Row(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Icono representativo de autobús/unidad
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade100,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.directions_bus,
-                  color: Colors.orange.shade700,
-                  size: 28,
-                ),
-              ),
-              const SizedBox(width: 16),
-              // Información detallada de la unidad
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Título principal con el modelo de la unidad
-                    Text(
-                      unit.model,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.directions_bus_rounded,
+                      color: Colors.orange.shade700,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          unit.plate.trim().toUpperCase(),
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF1A1F2B),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            color: Colors.grey.shade600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildStatusBadge(),
+                  if (onDelete != null)
+                    IconButton(
+                      tooltip: 'Eliminar bus',
+                      onPressed: onDelete,
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 20,
+                        color: Colors.red.shade400,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    // Fila con Placa y Color
-                    Row(
-                      children: [
-                        Icon(Icons.badge, size: 16, color: Colors.grey.shade600),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            unit.plate,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Icon(Icons.color_lens, size: 16, color: Colors.grey.shade600),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            unit.color,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    // Fila con la Ruta Asignada
-                    Row(
-                      children: [
-                        Icon(Icons.route,
-                            size: 16, color: Colors.grey.shade600),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            (routeName != null && routeName!.isNotEmpty)
-                                ? routeName!
-                                : 'Sin ruta asignada',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: (routeName != null && routeName!.isNotEmpty)
-                                  ? Colors.orange.shade800
-                                  : Colors.red.shade400,
-                              fontWeight: (routeName != null && routeName!.isNotEmpty)
-                                  ? FontWeight.w500
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    // Fila con el Conductor Asignado
-                    Row(
-                      children: [
-                        Icon(Icons.person,
-                            size: 16, color: Colors.grey.shade600),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            (driverName != null && driverName!.isNotEmpty)
-                                ? driverName!
-                                : 'Sin conductor asignado',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: (driverName != null && driverName!.isNotEmpty)
-                                  ? Colors.grey.shade800
-                                  : Colors.red.shade400,
-                              fontWeight: (driverName != null && driverName!.isNotEmpty)
-                                  ? FontWeight.w500
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Divider(height: 1, color: Colors.grey.shade200),
+              const SizedBox(height: 10),
+              _buildInfoRow(
+                icon: Icons.route_rounded,
+                label: hasRoute ? routeName!.trim() : 'Sin ruta asignada',
+                missing: !hasRoute,
+                color: hasRoute ? Colors.orange.shade800 : Colors.red.shade400,
+              ),
+              const SizedBox(height: 6),
+              _buildInfoRow(
+                icon: Icons.person_outline_rounded,
+                label: hasDriver
+                    ? driverName!.trim()
+                    : 'Sin conductor asignado',
+                missing: !hasDriver,
+                color: hasDriver ? Colors.grey.shade800 : Colors.red.shade400,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildStatusBadge() {
+    final bgColor =
+        isOnTrip ? Colors.blue.shade50 : Colors.green.shade50;
+    final fgColor =
+        isOnTrip ? Colors.blue.shade700 : Colors.green.shade700;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isOnTrip ? Icons.navigation_rounded : Icons.check_circle_rounded,
+            size: 13,
+            color: fgColor,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            isOnTrip ? 'En viaje' : 'Disponible',
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: fgColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoRow({
+    required IconData icon,
+    required String label,
+    required bool missing,
+    required Color color,
+  }) {
+    return Row(
+      children: [
+        Icon(
+          icon,
+          size: 16,
+          color: missing ? Colors.grey.shade500 : Colors.grey.shade600,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              color: color,
+              fontWeight: missing ? FontWeight.normal : FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

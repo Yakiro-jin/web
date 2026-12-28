@@ -61,6 +61,38 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
   void initState() {
     super.initState();
     _loadCooperativeUsers();
+    // Sincronizar los viajes activos para conocer conductores y unidades ocupados.
+    context.read<DataProvider>().refreshViajes(widget.cooperative.name);
+  }
+
+  /// Indica si un usuario (conductor) está asignado a un viaje en curso.
+  bool _isUserOccupied(DataProvider dp, String username) {
+    final target = username.trim().toLowerCase();
+    if (target.isEmpty) return false;
+    return dp.activeViajes.any((v) {
+      final byUsername = v.username.trim().toLowerCase();
+      final byNested =
+          (v.usuarioUsername ?? '').trim().toLowerCase();
+      return byUsername == target || byNested == target;
+    });
+  }
+
+  /// Indica si una unidad (placa) está asignada a un viaje en curso.
+  bool _isUnitOccupied(DataProvider dp, String plate) {
+    final target = plate.trim().toUpperCase();
+    if (target.isEmpty) return false;
+    return dp.activeViajes.any((v) {
+      final byId = v.idVehiculo.trim().toUpperCase();
+      final byNested = (v.vehiculoPlaca ?? '').trim().toUpperCase();
+      return byId == target || byNested == target;
+    });
+  }
+
+  bool _belongsToCurrentCooperative(SystemUser user) {
+    final coopId = user.cooperativaId.trim().toLowerCase();
+    if (coopId.isEmpty) return true; // proviene de la consulta por cooperativa
+    return coopId == widget.cooperative.id.trim().toLowerCase() ||
+        coopId == widget.cooperative.name.trim().toLowerCase();
   }
 
   Future<void> _loadCooperativeUsers() async {
@@ -71,17 +103,19 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
 
     try {
       // 1. Obtener los usuarios de la cooperativa a través del endpoint
-      final users = await ApiService.getUsuariosPorCooperativa(widget.cooperative.name);
-      
+      final fetched =
+          await ApiService.getUsuariosPorCooperativa(widget.cooperative.name);
+      final users =
+          fetched.where(_belongsToCurrentCooperative).toList();
+
       // Si la lista vino vacía desde el endpoint por nombre, intentar con el DataProvider
       List<SystemUser> finalUsers = users;
       if (finalUsers.isEmpty && mounted) {
         final dp = context.read<DataProvider>();
-        finalUsers = dp.systemUsers.where((u) {
-          final coopMatches = u.cooperativaId.toLowerCase() == widget.cooperative.id.toLowerCase() ||
-              u.cooperativaId.toLowerCase() == widget.cooperative.name.toLowerCase();
-          return coopMatches;
-        }).toList();
+        finalUsers = dp.getSystemUsersByCooperative(
+          widget.cooperative.id,
+          cooperativeName: widget.cooperative.name,
+        );
       }
 
       if (mounted) {
@@ -90,17 +124,23 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
           _isLoadingUsers = false;
         });
 
-        // Preseleccionar vehículo si fue proporcionado
+        // Preseleccionar vehículo si fue proporcionado y está disponible
         final dp = context.read<DataProvider>();
         if (widget.initialVehiculoPlaca != null) {
           final units = _getFilteredUnits(dp);
-          final match = units.where((u) => u.plate == widget.initialVehiculoPlaca).toList();
+          final match = units
+              .where((u) =>
+                  u.plate == widget.initialVehiculoPlaca &&
+                  !_isUnitOccupied(dp, u.plate))
+              .toList();
           if (match.isNotEmpty) {
             setState(() {
               _selectedUnit = match.first;
               if (_selectedUnit?.routeId != null) {
                 final routes = _getFilteredRoutes(dp);
-                final rMatch = routes.where((r) => r.id == _selectedUnit!.routeId).toList();
+                final rMatch = routes
+                    .where((r) => r.id == _selectedUnit!.routeId)
+                    .toList();
                 if (rMatch.isNotEmpty) {
                   _selectedRoute = rMatch.first;
                 }
@@ -113,10 +153,10 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
       if (mounted) {
         // Fallback a los usuarios cacheados en DataProvider
         final dp = context.read<DataProvider>();
-        final fallbackUsers = dp.systemUsers.where((u) {
-          return u.cooperativaId.toLowerCase() == widget.cooperative.id.toLowerCase() ||
-              u.cooperativaId.toLowerCase() == widget.cooperative.name.toLowerCase();
-        }).toList();
+        final fallbackUsers = dp.getSystemUsersByCooperative(
+          widget.cooperative.id,
+          cooperativeName: widget.cooperative.name,
+        );
 
         setState(() {
           _coopUsers = fallbackUsers;
@@ -142,8 +182,14 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
   }
 
   Future<void> _handleCreateViaje() async {
+    final dp = context.read<DataProvider>();
     if (_selectedUser == null) {
       setState(() => _errorMessage = 'Por favor selecciona un conductor/usuario');
+      return;
+    }
+    if (_isUserOccupied(dp, _selectedUser!.username)) {
+      setState(() => _errorMessage =
+          'El conductor seleccionado ya tiene un viaje activo. Finaliza ese viaje antes de reutilizarlo.');
       return;
     }
     if (_selectedRoute == null) {
@@ -154,6 +200,11 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
       setState(() => _errorMessage = 'Por favor selecciona un vehículo');
       return;
     }
+    if (_isUnitOccupied(dp, _selectedUnit!.plate)) {
+      setState(() => _errorMessage =
+          'La unidad seleccionada ya está asignada a un viaje activo. Finaliza ese viaje antes de reutilizarla.');
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -161,7 +212,6 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
     });
 
     try {
-      final dp = context.read<DataProvider>();
       final fechaInicio = DateTime.now();
 
       final viaje = await dp.createViaje(
@@ -209,7 +259,22 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
   Widget build(BuildContext context) {
     final dp = context.watch<DataProvider>();
     final availableRoutes = _getFilteredRoutes(dp);
-    final availableUnits = _getFilteredUnits(dp);
+    final allUnits = _getFilteredUnits(dp);
+    final availableUnits = allUnits
+        .where((u) => !_isUnitOccupied(dp, u.plate))
+        .toList();
+    final availableUsers = _coopUsers
+        .where((u) => !_isUserOccupied(dp, u.username))
+        .toList();
+
+    final validSelectedUser = _selectedUser != null &&
+            availableUsers.any((u) => u.id == _selectedUser!.id)
+        ? _selectedUser
+        : null;
+    final validSelectedUnit = _selectedUnit != null &&
+            availableUnits.any((u) => u.id == _selectedUnit!.id)
+        ? _selectedUnit
+        : null;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -329,9 +394,23 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                             style: TextStyle(fontSize: 13, color: Colors.brown),
                           ),
                         )
-                      else
+                      else if (availableUsers.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade200),
+                          ),
+                          child: const Text(
+                            'Todos los conductores de esta cooperativa están en un viaje activo.',
+                            style: TextStyle(fontSize: 13, color: Colors.brown),
+                          ),
+                        )
+                      else ...[
                         DropdownButtonFormField<SystemUser>(
-                          initialValue: _selectedUser,
+                          key: ValueKey('viaje_user_${validSelectedUser?.id ?? 'none'}'),
+                          initialValue: validSelectedUser,
                           isExpanded: true,
                           decoration: InputDecoration(
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -339,7 +418,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                             prefixIcon: const Icon(Icons.person_outline),
                             hintText: 'Seleccione el conductor',
                           ),
-                          items: _coopUsers.map((user) {
+                          items: availableUsers.map((user) {
                             final nombreDisplay = '${user.nombre} ${user.apellido}'.trim();
                             final label = nombreDisplay.isNotEmpty
                                 ? '$nombreDisplay (@${user.username})'
@@ -356,8 +435,17 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                           }).toList(),
                           onChanged: _isSubmitting ? null : (u) => setState(() => _selectedUser = u),
                         ),
+                        if (availableUsers.length < _coopUsers.length)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6.0),
+                            child: Text(
+                              '${_coopUsers.length - availableUsers.length} conductor(es) no disponible(s) por estar en un viaje activo.',
+                              style: TextStyle(fontSize: 11, color: Colors.orange.shade800),
+                            ),
+                          ),
+                      ],
 
-                      if (_selectedUser != null)
+                      if (validSelectedUser != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 6.0),
                           child: Container(
@@ -372,7 +460,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                                 Icon(Icons.check_circle_outline, size: 14, color: Colors.green.shade700),
                                 const SizedBox(width: 6),
                                 Text(
-                                  'Conductor seleccionado: ${_selectedUser!.username}',
+                                  'Conductor seleccionado: ${validSelectedUser.username}',
                                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.green.shade800),
                                 ),
                               ],
@@ -440,7 +528,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      if (availableUnits.isEmpty)
+                      if (allUnits.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -453,9 +541,23 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                             style: TextStyle(fontSize: 13, color: Colors.brown),
                           ),
                         )
-                      else
+                      else if (availableUnits.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade200),
+                          ),
+                          child: const Text(
+                            'Todos los vehículos de esta cooperativa están en un viaje activo.',
+                            style: TextStyle(fontSize: 13, color: Colors.brown),
+                          ),
+                        )
+                      else ...[
                         DropdownButtonFormField<TransportUnit>(
-                          initialValue: _selectedUnit,
+                          key: ValueKey('viaje_unit_${validSelectedUnit?.id ?? 'none'}'),
+                          initialValue: validSelectedUnit,
                           isExpanded: true,
                           decoration: InputDecoration(
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -475,6 +577,15 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                           }).toList(),
                           onChanged: _isSubmitting ? null : (u) => setState(() => _selectedUnit = u),
                         ),
+                        if (availableUnits.length < allUnits.length)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6.0),
+                            child: Text(
+                              '${allUnits.length - availableUnits.length} vehículo(s) no disponible(s) por estar en un viaje activo.',
+                              style: TextStyle(fontSize: 11, color: Colors.orange.shade800),
+                            ),
+                          ),
+                      ],
 
                       const SizedBox(height: 20),
 

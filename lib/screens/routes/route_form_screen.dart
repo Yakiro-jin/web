@@ -19,7 +19,7 @@ import '../../providers/data_provider.dart';
 ///   "descripcion": "...",
 ///   "tarifa": 1500,
 ///   "cooperativa_id": "...",
-///   "origen_id": paradas.length,
+///   "origen_id": paradas.first (ID de control de la parada de origen),
 ///   "paradas": [3, 4, 5]
 /// }
 class RouteFormScreen extends StatefulWidget {
@@ -351,8 +351,8 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
 
     // Generar arreglo de IDs de paradas
     final List<int> paradaIds = _selectedPuntos.map((p) => p.id).toList();
-    // origen_id es igual al número de paradas
-    final int origenId = paradaIds.length;
+    // origen_id corresponde al ID de control de la primera parada (origen)
+    final int origenId = paradaIds.first;
 
     // Convertir a RouteStop para la estructura visual
     final List<RouteStop> stops = _selectedPuntos
@@ -615,7 +615,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                   v?.isEmpty ?? true ? 'Campo requerido' : null,
                             ),
                             const SizedBox(height: 16),
-                            // Indicador de origen_id automático basado en número de paradas
+                            // Indicador de origen_id automático basado en la primera parada
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
@@ -634,7 +634,9 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'origen_id calculado automáticamente: ${_selectedPuntos.length}',
+                                          _selectedPuntos.isEmpty
+                                              ? 'origen_id: se calcula con la primera parada'
+                                              : 'origen_id (parada de origen): ${_selectedPuntos.first.id} - ${_selectedPuntos.first.nombre}',
                                           style: GoogleFonts.poppins(
                                             fontWeight: FontWeight.bold,
                                             color: Colors.blue.shade900,
@@ -642,7 +644,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'Equivale al total de paradas seleccionadas: [${_selectedPuntos.map((p) => p.id).join(', ')}]',
+                                          'Paradas seleccionadas: [${_selectedPuntos.map((p) => p.id).join(', ')}]',
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: Colors.blue.shade800,

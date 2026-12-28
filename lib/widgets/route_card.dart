@@ -21,9 +21,8 @@ class RouteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int stopsCount = route.stops.isNotEmpty
-        ? route.stops.length
-        : (route.paradas.isNotEmpty ? route.paradas.length : (route.originId ?? 0));
+    final int stopsCount =
+        route.stops.isNotEmpty ? route.stops.length : route.paradas.length;
 
     return Card(
       elevation: 0,

@@ -64,8 +64,9 @@ class _ViajesTabState extends State<ViajesTab> {
     }).toList();
   }
 
-  void _showFinalizarViajeDialog(BuildContext context, Viaje viaje) {
-    showDialog(
+  Future<void> _showFinalizarViajeDialog(
+      BuildContext context, Viaje viaje) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -77,26 +78,11 @@ class _ViajesTabState extends State<ViajesTab> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              final dp = context.read<DataProvider>();
-              await dp.updateViaje(
-                viaje.idViaje,
-                fechaFinal: DateTime.now(),
-              );
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Viaje finalizado correctamente'),
-                    backgroundColor: Colors.blue,
-                  ),
-                );
-              }
-            },
+            onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.orange.shade800,
               foregroundColor: Colors.white,
@@ -106,10 +92,39 @@ class _ViajesTabState extends State<ViajesTab> {
         ],
       ),
     );
+
+    if (confirmed != true || !context.mounted) return;
+
+    final dp = context.read<DataProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await dp.updateViaje(
+        viaje.idViaje,
+        fechaFinal: DateTime.now(),
+      );
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Viaje finalizado correctamente'),
+          backgroundColor: Colors.blue,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text(
+            'No se pudo finalizar el viaje. Verifica la conexión con el servidor.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
-  void _showDeleteViajeDialog(BuildContext context, Viaje viaje) {
-    showDialog(
+  Future<void> _showDeleteViajeDialog(
+      BuildContext context, Viaje viaje) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -121,23 +136,11 @@ class _ViajesTabState extends State<ViajesTab> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              final dp = context.read<DataProvider>();
-              await dp.deleteViaje(viaje.idViaje);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Viaje eliminado'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
-            },
+            onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
@@ -147,6 +150,31 @@ class _ViajesTabState extends State<ViajesTab> {
         ],
       ),
     );
+
+    if (confirmed != true || !context.mounted) return;
+
+    final dp = context.read<DataProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await dp.deleteViaje(viaje.idViaje);
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Viaje eliminado'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo eliminar el viaje. Verifica la conexión con el servidor.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override

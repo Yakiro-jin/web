@@ -174,7 +174,7 @@ class ApiService {
       'descripcion': route.description,
       'tarifa': route.fare,
       'cooperativa_id': route.cooperativeId,
-      'origen_id': route.paradas.isNotEmpty ? route.paradas.length : (route.originId ?? 0),
+      'origen_id': route.paradas.isNotEmpty ? route.paradas.first : (route.originId ?? 0),
       'paradas': route.paradas,
     });
     debugPrint('Body: $body');
@@ -201,7 +201,7 @@ class ApiService {
       'descripcion': route.description,
       'tarifa': route.fare,
       'cooperativa_id': route.cooperativeId,
-      'origen_id': route.paradas.isNotEmpty ? route.paradas.length : (route.originId ?? 0),
+      'origen_id': route.paradas.isNotEmpty ? route.paradas.first : (route.originId ?? 0),
       'paradas': route.paradas,
     });
     debugPrint('Body: $body');
@@ -728,7 +728,9 @@ class ApiService {
     if (idUser != null) bodyMap['id_user'] = idUser;
     if (idVehiculo != null) bodyMap['id_vehiculo'] = idVehiculo;
     if (idRuta != null) bodyMap['id_ruta'] = idRuta;
-    bodyMap['incidencia_id'] = incidenciaId;
+    // Solo enviar incidencia_id cuando se especifica, para no borrar la
+    // incidencia existente al actualizar otros campos (p. ej. finalizar).
+    if (incidenciaId != null) bodyMap['incidencia_id'] = incidenciaId;
     final body = jsonEncode(bodyMap);
     debugPrint('Body: $body');
     try {

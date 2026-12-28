@@ -125,21 +125,8 @@ class DataProvider with ChangeNotifier {
     }
 
     try {
-      final prefs = await SharedPreferences.getInstance();
       // Load route and driver assignments cache if any
-      final assignmentsJson = prefs.getString('unit_assignments') ?? '{}';
-      final Map<String, dynamic> assignments = jsonDecode(assignmentsJson);
-
-      for (int i = 0; i < _units.length; i++) {
-        final placa = _units[i].plate;
-        if (assignments.containsKey(placa)) {
-          final data = assignments[placa] as Map<String, dynamic>;
-          _units[i] = _units[i].copyWith(
-            driverId: data['driverId'] as String?,
-            routeId: data['routeId'] as String?,
-          );
-        }
-      }
+      await _applyLocalUnitAssignments();
     } catch (e) {
       debugPrint('Error loading cached local data: $e');
     }
@@ -202,7 +189,6 @@ class DataProvider with ChangeNotifier {
     for (int i = 0; i < _routes.length; i++) {
       try {
         final data = await ApiService.getRouteParadas(_routes[i].id);
-        final int totalParadas = (data['total_paradas'] as num?)?.toInt() ?? 0;
         final List<dynamic> rawParadas = data['paradas'] ?? [];
 
         final List<RouteStop> stops = [];
@@ -227,12 +213,9 @@ class DataProvider with ChangeNotifier {
           paradaIds.add(orden);
         }
 
-        final int finalStopsCount = totalParadas > 0 ? totalParadas : stops.length;
-
         _routes[i] = _routes[i].copyWith(
           stops: stops,
           paradas: paradaIds,
-          originId: finalStopsCount,
           origin: stops.isNotEmpty ? stops.first.name : _routes[i].origin,
           destination: stops.length > 1 ? stops.last.name : _routes[i].destination,
         );
@@ -346,6 +329,52 @@ class DataProvider with ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('Error fetching viajes from API: $e');
+    }
+  }
+
+  /// Aplica las asignaciones locales guardadas (conductor/ruta) a las unidades
+  /// actualmente cargadas en memoria.
+  Future<void> _applyLocalUnitAssignments() async {
+    final prefs = await SharedPreferences.getInstance();
+    final assignmentsJson = prefs.getString('unit_assignments') ?? '{}';
+    final Map<String, dynamic> assignments = jsonDecode(assignmentsJson);
+
+    for (int i = 0; i < _units.length; i++) {
+      final placa = _units[i].plate;
+      if (assignments.containsKey(placa)) {
+        final data = assignments[placa] as Map<String, dynamic>;
+        _units[i] = _units[i].copyWith(
+          driverId: data['driverId'] as String?,
+          routeId: data['routeId'] as String?,
+        );
+      }
+    }
+  }
+
+  // --- REFRESH HELPERS ---
+
+  /// Recarga las rutas desde el API junto con sus paradas asociadas.
+  Future<void> refreshRoutes() async {
+    try {
+      _routes = await ApiService.getRoutes();
+      await _fetchRouteParadas();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error refreshing routes: $e');
+      rethrow;
+    }
+  }
+
+  /// Recarga las unidades de transporte desde el API, conservando las
+  /// asignaciones locales de conductor y ruta.
+  Future<void> refreshUnits() async {
+    try {
+      _units = await ApiService.getVehiculos();
+      await _applyLocalUnitAssignments();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error refreshing units: $e');
+      rethrow;
     }
   }
 
@@ -496,7 +525,7 @@ class DataProvider with ChangeNotifier {
       fare: fare,
       origin: stops.isNotEmpty ? stops.first.name : 'Parada',
       destination: stops.length > 1 ? stops.last.name : '',
-      originId: paradas.isNotEmpty ? paradas.length : (originId ?? 0),
+      originId: paradas.isNotEmpty ? paradas.first : (originId ?? 0),
       destinationId: destinationId,
       cooperativeId: cooperativeId,
       paradas: paradas,
@@ -512,7 +541,6 @@ class DataProvider with ChangeNotifier {
       // Traer paradas desde endpoint para tener datos completos y consistentes
       try {
         final data = await ApiService.getRouteParadas(created.id);
-        final int totalParadas = (data['total_paradas'] as num?)?.toInt() ?? stops.length;
         final List<dynamic> rawParadas = data['paradas'] ?? [];
         final List<RouteStop> fetchedStops = [];
         final List<int> fetchedParadaIds = [];
@@ -538,7 +566,7 @@ class DataProvider with ChangeNotifier {
         _routes.add(created.copyWith(
           stops: fetchedStops.isNotEmpty ? fetchedStops : stops,
           paradas: fetchedParadaIds.isNotEmpty ? fetchedParadaIds : paradas,
-          originId: totalParadas > 0 ? totalParadas : stops.length,
+          originId: paradas.isNotEmpty ? paradas.first : (originId ?? 0),
           origin: fetchedStops.isNotEmpty ? fetchedStops.first.name : route.origin,
           destination: fetchedStops.length > 1 ? fetchedStops.last.name : route.destination,
         ));
@@ -546,7 +574,7 @@ class DataProvider with ChangeNotifier {
         _routes.add(created.copyWith(
           stops: stops,
           paradas: paradas,
-          originId: paradas.isNotEmpty ? paradas.length : stops.length,
+          originId: paradas.isNotEmpty ? paradas.first : (originId ?? 0),
         ));
       }
     } catch (e) {
@@ -576,7 +604,7 @@ class DataProvider with ChangeNotifier {
       fare: fare,
       origin: stops.isNotEmpty ? stops.first.name : 'Parada',
       destination: stops.length > 1 ? stops.last.name : '',
-      originId: paradas.isNotEmpty ? paradas.length : (originId ?? 0),
+      originId: paradas.isNotEmpty ? paradas.first : (originId ?? 0),
       destinationId: destinationId,
       cooperativeId: cooperativeId,
       paradas: paradas,
@@ -592,12 +620,11 @@ class DataProvider with ChangeNotifier {
       TransportRoute routeToStore = updated.copyWith(
         stops: stops,
         paradas: paradas,
-        originId: paradas.isNotEmpty ? paradas.length : stops.length,
+        originId: paradas.isNotEmpty ? paradas.first : (originId ?? 0),
       );
 
       try {
         final data = await ApiService.getRouteParadas(updated.id);
-        final int totalParadas = (data['total_paradas'] as num?)?.toInt() ?? stops.length;
         final List<dynamic> rawParadas = data['paradas'] ?? [];
         final List<RouteStop> fetchedStops = [];
         final List<int> fetchedParadaIds = [];
@@ -624,7 +651,7 @@ class DataProvider with ChangeNotifier {
           routeToStore = updated.copyWith(
             stops: fetchedStops,
             paradas: fetchedParadaIds,
-            originId: totalParadas > 0 ? totalParadas : fetchedStops.length,
+            originId: paradas.isNotEmpty ? paradas.first : (originId ?? 0),
             origin: fetchedStops.first.name,
             destination: fetchedStops.length > 1 ? fetchedStops.last.name : route.destination,
           );
@@ -811,15 +838,17 @@ class DataProvider with ChangeNotifier {
 
     try {
       final created = await ApiService.registerVehiculo(unit);
-      _units.add(created);
+      _units.add(created.cooperativeId.isEmpty
+          ? created.copyWith(cooperativeId: cooperativeId)
+          : created);
       await _saveLocalCache();
     } catch (e) {
       debugPrint('Error registering vehicle: $e');
-      _units.add(unit);
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
   Future<void> updateTransportUnit({
@@ -831,6 +860,9 @@ class DataProvider with ChangeNotifier {
     String? routeId,
     String? driverId,
   }) async {
+    final existingIndex = _units.indexWhere((u) => u.id == id);
+    final existing = existingIndex != -1 ? _units[existingIndex] : null;
+
     final unit = TransportUnit(
       id: id,
       plate: id,
@@ -838,8 +870,8 @@ class DataProvider with ChangeNotifier {
       color: color,
       yearOfManufacture: yearOfManufacture,
       cooperativeId: cooperativeId,
-      driverId: driverId,
-      routeId: routeId,
+      driverId: driverId ?? existing?.driverId,
+      routeId: routeId ?? existing?.routeId,
       createdAt: DateTime.now(),
     );
 
@@ -848,30 +880,28 @@ class DataProvider with ChangeNotifier {
 
     try {
       final updated = await ApiService.updateVehiculo(unit);
-      final index = _units.indexWhere((u) => u.id == id);
-      if (index != -1) {
-        _units[index] = updated.copyWith(
-          driverId: driverId,
-          routeId: routeId,
+      if (existingIndex != -1) {
+        _units[existingIndex] = updated.copyWith(
+          driverId: driverId ?? existing?.driverId,
+          routeId: routeId ?? existing?.routeId,
         );
       }
       await _saveLocalCache();
     } catch (e) {
       debugPrint('Error updating vehicle: $e');
-      final index = _units.indexWhere((u) => u.id == id);
-      if (index != -1) {
-        _units[index] = unit;
-      }
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
   Future<void> assignDriverToUnit(String unitId, String? driverId) async {
     final index = _units.indexWhere((u) => u.id == unitId);
     if (index != -1) {
-      _units[index] = _units[index].copyWith(driverId: driverId);
+      _units[index] = driverId == null || driverId.isEmpty
+          ? _units[index].copyWith(clearDriverId: true)
+          : _units[index].copyWith(driverId: driverId);
       await _saveLocalCache();
       notifyListeners();
     }
@@ -880,7 +910,9 @@ class DataProvider with ChangeNotifier {
   Future<void> assignRouteToUnit(String unitId, String? routeId) async {
     final index = _units.indexWhere((u) => u.id == unitId);
     if (index != -1) {
-      _units[index] = _units[index].copyWith(routeId: routeId);
+      _units[index] = routeId == null || routeId.isEmpty
+          ? _units[index].copyWith(clearRouteId: true)
+          : _units[index].copyWith(routeId: routeId);
       await _saveLocalCache();
       notifyListeners();
     }
@@ -890,7 +922,7 @@ class DataProvider with ChangeNotifier {
   Future<void> unassignRouteFromUnit(String unitId) async {
     final index = _units.indexWhere((u) => u.id == unitId);
     if (index != -1) {
-      _units[index] = _units[index].copyWith(routeId: null);
+      _units[index] = _units[index].copyWith(clearRouteId: true);
       await _saveLocalCache();
       notifyListeners();
     }
@@ -902,14 +934,27 @@ class DataProvider with ChangeNotifier {
 
     try {
       await ApiService.deleteVehiculo(id);
-      _units.removeWhere((u) => u.id == id);
+      // Verificar contra el servidor que la unidad realmente se eliminó, ya
+      // que algunos backends responden 200 sin borrar el registro.
+      await refreshUnits();
+      final stillExists = _units.any(
+        (u) =>
+            u.id == id ||
+            u.plate.trim().toUpperCase() == id.trim().toUpperCase(),
+      );
+      if (stillExists) {
+        throw Exception(
+          'El servidor respondió correctamente pero la unidad sigue registrada.',
+        );
+      }
       await _saveLocalCache();
     } catch (e) {
       debugPrint('Error deleting vehicle: $e');
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
   List<TransportUnit> getUnitsByRoute(String routeId) {
@@ -970,12 +1015,56 @@ class DataProvider with ChangeNotifier {
     }
   }
 
+  /// Devuelve únicamente los usuarios del sistema que pertenecen a la
+  /// cooperativa indicada (por RIF o nombre). Si el usuario no trae
+  /// cooperativa asignada, se usa la cooperativa de su persona (driver).
+  List<SystemUser> getSystemUsersByCooperative(
+    String cooperativeId, {
+    String? cooperativeName,
+  }) {
+    final targetId = cooperativeId.trim().toLowerCase();
+    final targetName = (cooperativeName ?? '').trim().toLowerCase();
+
+    bool matchesCoop(String value) {
+      final v = value.trim().toLowerCase();
+      if (v.isEmpty) return false;
+      return v == targetId || (targetName.isNotEmpty && v == targetName);
+    }
+
+    return _systemUsers.where((u) {
+      if (u.cooperativaId.trim().isNotEmpty) {
+        return matchesCoop(u.cooperativaId);
+      }
+      // Si el API no devolvió la cooperativa, usar la de su persona asociada.
+      if (u.cedula.isNotEmpty) {
+        final matchingDrivers =
+            _drivers.where((d) => d.id == u.cedula).toList();
+        if (matchingDrivers.isNotEmpty) {
+          return matchesCoop(matchingDrivers.first.cooperativeId);
+        }
+      }
+      return false;
+    }).toList();
+  }
+
   Future<void> refreshUsuarios([String? cooperativa]) async {
     try {
       List<SystemUser> baseUsers = [];
       if (cooperativa != null && cooperativa.isNotEmpty) {
         try {
-          baseUsers = await ApiService.getUsuariosPorCooperativa(cooperativa);
+          final fetched =
+              await ApiService.getUsuariosPorCooperativa(cooperativa);
+          final matchingCoops = _cooperatives.where((c) =>
+              c.id.toLowerCase() == cooperativa.toLowerCase() ||
+              c.name.toLowerCase() == cooperativa.toLowerCase());
+          final fallbackCoopId =
+              matchingCoops.isNotEmpty ? matchingCoops.first.id : '';
+          baseUsers = fetched.map((u) {
+            if (u.cooperativaId.isEmpty && fallbackCoopId.isNotEmpty) {
+              return u.copyWith(cooperativaId: fallbackCoopId);
+            }
+            return u;
+          }).toList();
         } catch (e) {
           debugPrint('Error getting usuarios por cooperativa $cooperativa: $e');
         }
@@ -983,8 +1072,12 @@ class DataProvider with ChangeNotifier {
         // Fetch for all cooperatives using their name
         for (final coop in _cooperatives) {
           try {
-            final coopUsers = await ApiService.getUsuariosPorCooperativa(coop.name);
-            baseUsers.addAll(coopUsers);
+            final coopUsers =
+                await ApiService.getUsuariosPorCooperativa(coop.name);
+            // Si el API no incluye la cooperativa, asociarla a la que se consultó
+            baseUsers.addAll(coopUsers.map((u) => u.cooperativaId.isEmpty
+                ? u.copyWith(cooperativaId: coop.id)
+                : u));
           } catch (e) {
             debugPrint('Error getting usuarios for ${coop.name}: $e');
           }
@@ -1111,7 +1204,7 @@ class DataProvider with ChangeNotifier {
     }
   }
 
-  /// Elimina un viaje por ID y recarga desde la BD.
+  /// Elimina un viaje por ID y recarga desde la BD. Propaga errores.
   Future<void> deleteViaje(int id) async {
     try {
       await ApiService.deleteViaje(id);
@@ -1121,10 +1214,11 @@ class DataProvider with ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Error deleting viaje: $e');
+      rethrow;
     }
   }
 
-  /// Actualiza un viaje por ID y recarga desde la BD.
+  /// Actualiza un viaje por ID y recarga desde la BD. Propaga errores.
   Future<void> updateViaje(int id, {
     DateTime? fechaInicio,
     DateTime? fechaFinal,
@@ -1153,6 +1247,7 @@ class DataProvider with ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Error updating viaje: $e');
+      rethrow;
     }
   }
 
@@ -1174,24 +1269,31 @@ class DataProvider with ChangeNotifier {
         _viajes.where((v) => v.fechaFinal == null).toList());
   }
 
+  /// Viajes actualmente en curso (sin fecha final), combinando la lista
+  /// general y la lista de viajes activos sincronizada con el API.
+  List<Viaje> get activeViajes {
+    final byId = <int, Viaje>{};
+    for (final viaje in [..._viajes, ..._viajesActivos]) {
+      if (viaje.fechaFinal == null) {
+        byId[viaje.idViaje] = viaje;
+      }
+    }
+    return byId.values.toList();
+  }
+
   /// Devuelve el viaje activo de un vehículo por su placa, si existe.
   Viaje? getViajeByVehiculo(String placa) {
     try {
-      final upperPlaca = placa.toUpperCase();
-      final matchActivo = _viajesActivos.where(
-        (v) =>
-            v.idVehiculo.toUpperCase() == upperPlaca ||
-            (v.vehiculoPlaca != null &&
-                v.vehiculoPlaca!.toUpperCase() == upperPlaca),
-      );
-      if (matchActivo.isNotEmpty) return matchActivo.first;
+      final upperPlaca = placa.trim().toUpperCase();
+      bool matches(Viaje v) =>
+          v.idVehiculo.trim().toUpperCase() == upperPlaca ||
+          (v.vehiculoPlaca != null &&
+              v.vehiculoPlaca!.trim().toUpperCase() == upperPlaca);
 
-      return _viajes.firstWhere(
-        (v) =>
-            v.idVehiculo.toUpperCase() == upperPlaca ||
-            (v.vehiculoPlaca != null &&
-                v.vehiculoPlaca!.toUpperCase() == upperPlaca),
-      );
+      final activos = activeViajes.where(matches).toList();
+      if (activos.isNotEmpty) return activos.first;
+
+      return _viajes.firstWhere(matches);
     } catch (_) {
       return null;
     }
