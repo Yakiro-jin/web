@@ -6,7 +6,6 @@ import '../models/cooperative.dart';
 import '../models/route.dart';
 import '../models/transport_unit.dart';
 import '../models/driver.dart';
-import '../models/system_user.dart';
 import '../models/viaje.dart';
 import '../models/punto_control.dart';
 import '../services/api_service.dart';
@@ -16,7 +15,6 @@ class DataProvider with ChangeNotifier {
   List<TransportRoute> _routes = [];
   List<TransportUnit> _units = [];
   List<Driver> _drivers = [];
-  List<SystemUser> _systemUsers = [];
   List<Viaje> _viajes = [];
   List<Viaje> _viajesActivos = [];
   String? _currentCooperativeForViajes;
@@ -28,7 +26,6 @@ class DataProvider with ChangeNotifier {
   List<TransportRoute> get routes => _routes;
   List<TransportUnit> get units => _units;
   List<Driver> get drivers => _drivers;
-  List<SystemUser> get systemUsers => _systemUsers;
   List<Viaje> get viajes => _viajes;
   List<Viaje> get viajesActivos => _viajesActivos;
   String? get currentCooperativeForViajes => _currentCooperativeForViajes;
@@ -71,80 +68,14 @@ class DataProvider with ChangeNotifier {
       debugPrint('Error loading vehicles from API: $e');
     }
 
-    try {
-      // 4. Load drivers (personas) from API
-      final apiPersonas = await ApiService.getPersonas();
-      final prefs = await SharedPreferences.getInstance();
-      
-      // Load mappings from SharedPreferences
-      final mappingsJson = prefs.getString('persona_cooperative_mappings') ?? '{}';
-      final Map<String, dynamic> mappings = jsonDecode(mappingsJson);
-
-      // Load cached drivers to retrieve their cooperativeId
-      final driversJson = prefs.getString('drivers') ?? '[]';
-      final List<dynamic> localDriversList = jsonDecode(driversJson);
-      final Map<String, String> localDriverCoops = {};
-      for (final json in localDriversList) {
-        try {
-          final d = Driver.fromJson(json as Map<String, dynamic>);
-          if (d.cooperativeId.isNotEmpty) {
-            localDriverCoops[d.id] = d.cooperativeId;
-          }
-        } catch (_) {}
-      }
-
-      _drivers = apiPersonas.map((driver) {
-        String? coopId = mappings[driver.id]?.toString();
-        coopId ??= localDriverCoops[driver.id];
-
-        // Fallback: If no cooperative mapping exists, default to the first cooperative
-        if ((coopId == null || coopId.isEmpty) && _cooperatives.isNotEmpty) {
-          coopId = _cooperatives.first.id;
-        }
-
-        if (coopId != null && coopId.isNotEmpty) {
-          return driver.copyWith(cooperativeId: coopId);
-        }
-        return driver;
-      }).toList();
-
-      // Proactively sync mappings back to SharedPreferences cache
-      await _saveLocalCache();
-    } catch (e) {
-      debugPrint('Error loading drivers from API: $e');
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final driversJson = prefs.getString('drivers') ?? '[]';
-        final driversList = jsonDecode(driversJson) as List;
-        _drivers = driversList
-            .map((json) => Driver.fromJson(json as Map<String, dynamic>))
-            .toList();
-      } catch (err) {
-        debugPrint('Error loading cached local drivers: $err');
-      }
-    }
+    // 4. Load drivers (personas) from API
+    await refreshDrivers();
 
     try {
       // Load route and driver assignments cache if any
       await _applyLocalUnitAssignments();
     } catch (e) {
       debugPrint('Error loading cached local data: $e');
-    }
-
-    try {
-      // 5. Load and enrich system users from API
-      await refreshUsuarios();
-    } catch (e) {
-      debugPrint('Error loading system users from API: $e');
-      // Fallback to cached data
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final usersJson = prefs.getString('system_users') ?? '[]';
-        final List<dynamic> usersList = jsonDecode(usersJson);
-        _systemUsers = usersList.map((json) => SystemUser.fromJson(json as Map<String, dynamic>)).toList();
-      } catch (err) {
-        debugPrint('Error loading cached system users: $err');
-      }
     }
 
     try {
@@ -378,6 +309,72 @@ class DataProvider with ChangeNotifier {
     }
   }
 
+  /// Recarga las personas (drivers) desde el API, recuperando la cooperativa
+  /// asociada desde las asignaciones locales y la caché de SharedPreferences.
+  Future<void> refreshDrivers() async {
+    try {
+      final apiPersonas = await ApiService.getPersonas();
+      final prefs = await SharedPreferences.getInstance();
+
+      final mappingsJson =
+          prefs.getString('persona_cooperative_mappings') ?? '{}';
+      final Map<String, dynamic> mappings = jsonDecode(mappingsJson);
+
+      final driversJson = prefs.getString('drivers') ?? '[]';
+      final List<dynamic> localDriversList = jsonDecode(driversJson);
+      final Map<String, String> localDriverCoops = {};
+      for (final json in localDriversList) {
+        try {
+          final d = Driver.fromJson(json as Map<String, dynamic>);
+          if (d.cooperativeId.isNotEmpty) {
+            localDriverCoops[d.id] = d.cooperativeId;
+          }
+        } catch (_) {}
+      }
+
+      _drivers = apiPersonas.map((driver) {
+        String? coopId = mappings[driver.id]?.toString();
+        coopId ??= localDriverCoops[driver.id];
+
+        // Si no hay mapeo, usar la primera cooperativa como respaldo.
+        if ((coopId == null || coopId.isEmpty) && _cooperatives.isNotEmpty) {
+          coopId = _cooperatives.first.id;
+        }
+
+        if (coopId != null && coopId.isNotEmpty) {
+          return driver.copyWith(cooperativeId: coopId);
+        }
+        return driver;
+      }).toList();
+
+      await _saveLocalCache();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error loading drivers from API: $e');
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final driversJson = prefs.getString('drivers') ?? '[]';
+        final driversList = jsonDecode(driversJson) as List;
+        _drivers = driversList
+            .map((json) => Driver.fromJson(json as Map<String, dynamic>))
+            .toList();
+      } catch (err) {
+        debugPrint('Error loading cached local drivers: $err');
+      }
+    }
+  }
+
+  /// Asocia localmente una persona a una cooperativa (se guarda en caché).
+  Future<void> setDriverCooperative(String driverId, String cooperativeId) async {
+    if (driverId.trim().isEmpty || cooperativeId.trim().isEmpty) return;
+    final index = _drivers.indexWhere((d) => d.id == driverId);
+    if (index != -1 && _drivers[index].cooperativeId != cooperativeId) {
+      _drivers[index] = _drivers[index].copyWith(cooperativeId: cooperativeId);
+      await _saveLocalCache();
+      notifyListeners();
+    }
+  }
+
   // Save local assignments & drivers cache
   Future<void> _saveLocalCache() async {
     try {
@@ -386,11 +383,6 @@ class DataProvider with ChangeNotifier {
       await prefs.setString(
         'drivers',
         jsonEncode(_drivers.map((d) => d.toJson()).toList()),
-      );
-
-      await prefs.setString(
-        'system_users',
-        jsonEncode(_systemUsers.map((u) => u.toJson()).toList()),
       );
 
       final Map<String, String> mappings = {};
@@ -981,192 +973,6 @@ class DataProvider with ChangeNotifier {
   int getUnitCountForRoute(String routeId) {
     return getUnitsByRoute(routeId).length;
   }
-
-  // --- System User CRUD ---
-
-  Future<void> addSystemUser(SystemUser user) async {
-    try {
-      await ApiService.createUsuario(user);
-      await refreshUsuarios();
-    } catch (e) {
-      debugPrint('Error creating system user: $e');
-      rethrow;
-    }
-  }
-
-  Future<void> updateSystemUser(SystemUser user) async {
-    try {
-      await ApiService.updateUsuario(user);
-      await refreshUsuarios();
-    } catch (e) {
-      debugPrint('Error updating system user: $e');
-      rethrow;
-    }
-  }
-
-  Future<void> deleteSystemUser(String id) async {
-    try {
-      final user = _systemUsers.firstWhere((u) => u.id == id);
-      await ApiService.deleteUsuario(user.username);
-      await refreshUsuarios();
-    } catch (e) {
-      debugPrint('Error deleting system user: $e');
-      rethrow;
-    }
-  }
-
-  /// Devuelve únicamente los usuarios del sistema que pertenecen a la
-  /// cooperativa indicada (por RIF o nombre). Si el usuario no trae
-  /// cooperativa asignada, se usa la cooperativa de su persona (driver).
-  List<SystemUser> getSystemUsersByCooperative(
-    String cooperativeId, {
-    String? cooperativeName,
-  }) {
-    final targetId = cooperativeId.trim().toLowerCase();
-    final targetName = (cooperativeName ?? '').trim().toLowerCase();
-
-    bool matchesCoop(String value) {
-      final v = value.trim().toLowerCase();
-      if (v.isEmpty) return false;
-      return v == targetId || (targetName.isNotEmpty && v == targetName);
-    }
-
-    return _systemUsers.where((u) {
-      if (u.cooperativaId.trim().isNotEmpty) {
-        return matchesCoop(u.cooperativaId);
-      }
-      // Si el API no devolvió la cooperativa, usar la de su persona asociada.
-      if (u.cedula.isNotEmpty) {
-        final matchingDrivers =
-            _drivers.where((d) => d.id == u.cedula).toList();
-        if (matchingDrivers.isNotEmpty) {
-          return matchesCoop(matchingDrivers.first.cooperativeId);
-        }
-      }
-      return false;
-    }).toList();
-  }
-
-  Future<void> refreshUsuarios([String? cooperativa]) async {
-    try {
-      List<SystemUser> baseUsers = [];
-      if (cooperativa != null && cooperativa.isNotEmpty) {
-        try {
-          final fetched =
-              await ApiService.getUsuariosPorCooperativa(cooperativa);
-          final matchingCoops = _cooperatives.where((c) =>
-              c.id.toLowerCase() == cooperativa.toLowerCase() ||
-              c.name.toLowerCase() == cooperativa.toLowerCase());
-          final fallbackCoopId =
-              matchingCoops.isNotEmpty ? matchingCoops.first.id : '';
-          baseUsers = fetched.map((u) {
-            if (u.cooperativaId.isEmpty && fallbackCoopId.isNotEmpty) {
-              return u.copyWith(cooperativaId: fallbackCoopId);
-            }
-            return u;
-          }).toList();
-        } catch (e) {
-          debugPrint('Error getting usuarios por cooperativa $cooperativa: $e');
-        }
-      } else {
-        // Fetch for all cooperatives using their name
-        for (final coop in _cooperatives) {
-          try {
-            final coopUsers =
-                await ApiService.getUsuariosPorCooperativa(coop.name);
-            // Si el API no incluye la cooperativa, asociarla a la que se consultó
-            baseUsers.addAll(coopUsers.map((u) => u.cooperativaId.isEmpty
-                ? u.copyWith(cooperativaId: coop.id)
-                : u));
-          } catch (e) {
-            debugPrint('Error getting usuarios for ${coop.name}: $e');
-          }
-        }
-      }
-      
-      // Deduplicate base users by username
-      final Map<String, SystemUser> uniqueBaseUsers = {};
-      for (final u in baseUsers) {
-        uniqueBaseUsers[u.username] = u;
-      }
-      baseUsers = uniqueBaseUsers.values.toList();
-      
-      final List<SystemUser> enriched = [];
-
-      final prefs = await SharedPreferences.getInstance();
-      final usersJson = prefs.getString('system_users') ?? '[]';
-      final List<dynamic> localUsersList = jsonDecode(usersJson);
-      final Map<String, SystemUser> localUsersMap = {};
-      for (final json in localUsersList) {
-        try {
-          final u = SystemUser.fromJson(json as Map<String, dynamic>);
-          localUsersMap[u.username] = u;
-        } catch (_) {}
-      }
-
-      for (final u in baseUsers) {
-        SystemUser currentUser = u;
-        if (u.username.isNotEmpty) {
-          try {
-            final detailed = await ApiService.getUsuarioByUsername(u.username);
-            if (detailed != null) {
-              currentUser = detailed.copyWith(
-                cedula: detailed.cedula.isNotEmpty ? detailed.cedula : u.cedula,
-                cooperativaId: detailed.cooperativaId.isNotEmpty ? detailed.cooperativaId : u.cooperativaId,
-                nombre: detailed.nombre.isNotEmpty ? detailed.nombre : u.nombre,
-                apellido: detailed.apellido.isNotEmpty ? detailed.apellido : u.apellido,
-                correo: detailed.correo.isNotEmpty ? detailed.correo : u.correo,
-                rol: detailed.rol.isNotEmpty ? detailed.rol : u.rol,
-              );
-            }
-          } catch (e) {
-            debugPrint('Error fetching username detail for ${u.username}: $e');
-          }
-        }
-
-        // Recuperar cedula y cooperativaId de caché local si el API no los devolvió
-        if (currentUser.cedula.isEmpty || currentUser.cooperativaId.isEmpty) {
-          final local = localUsersMap[currentUser.username];
-          if (local != null) {
-            currentUser = currentUser.copyWith(
-              cedula: currentUser.cedula.isNotEmpty ? currentUser.cedula : local.cedula,
-              cooperativaId: currentUser.cooperativaId.isNotEmpty ? currentUser.cooperativaId : local.cooperativaId,
-              nombre: currentUser.nombre.isNotEmpty ? currentUser.nombre : local.nombre,
-              apellido: currentUser.apellido.isNotEmpty ? currentUser.apellido : local.apellido,
-              correo: currentUser.correo.isNotEmpty ? currentUser.correo : local.correo,
-            );
-          }
-        }
-
-        // Si tenemos cédula, cruzar con la lista de _drivers para datos actualizados y cooperativa
-        if (currentUser.cedula.isNotEmpty) {
-          final matchingDriver = _drivers.where((d) => d.id == currentUser.cedula).toList();
-          if (matchingDriver.isNotEmpty) {
-            final driver = matchingDriver.first;
-            currentUser = currentUser.copyWith(
-              nombre: currentUser.nombre.isNotEmpty ? currentUser.nombre : driver.name,
-              apellido: currentUser.apellido.isNotEmpty ? currentUser.apellido : driver.lastName,
-              correo: currentUser.correo.isNotEmpty ? currentUser.correo : driver.email,
-              cooperativaId: currentUser.cooperativaId.isNotEmpty ? currentUser.cooperativaId : driver.cooperativeId,
-            );
-          }
-        }
-
-        enriched.add(currentUser);
-      }
-
-      _systemUsers = enriched;
-      await _saveLocalCache();
-      notifyListeners();
-    } catch (e) {
-      debugPrint('Error refreshing usuarios: $e');
-    }
-  }
-
-  Future<SystemUser?> fetchUsuarioByUsername(String username) async {
-    return await ApiService.getUsuarioByUsername(username);
-  }
-
 
   // --- VIAJES CRUD ---
 

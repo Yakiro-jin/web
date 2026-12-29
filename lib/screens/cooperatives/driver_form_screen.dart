@@ -195,8 +195,21 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
                               label: 'Cédula de identidad',
                               icon: Icons.badge_outlined,
                               enabled: !isEditing,
-                              validator: (v) =>
-                                  v?.isEmpty ?? true ? 'Campo requerido' : null,
+                              keyboardType: TextInputType.number,
+                              formatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(8),
+                              ],
+                              validator: (v) {
+                                final value = (v ?? '').trim();
+                                if (value.isEmpty) {
+                                  return 'Campo requerido';
+                                }
+                                if (value.length < 7 || value.length > 8) {
+                                  return 'La cédula debe tener 7 u 8 dígitos';
+                                }
+                                return null;
+                              },
                             ),
                             const SizedBox(height: 16),
                             _buildTextField(

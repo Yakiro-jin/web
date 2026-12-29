@@ -5,6 +5,7 @@ import '../../models/cooperative.dart';
 import '../../models/transport_unit.dart';
 import '../../models/viaje.dart';
 import '../../providers/data_provider.dart';
+import '../../providers/users_provider.dart';
 import '../../widgets/transport_unit_card.dart';
 import 'transport_unit_form_screen.dart';
 
@@ -64,7 +65,7 @@ class _BusesTabState extends State<BusesTab> {
     final username = (activeViaje.usuarioUsername ?? activeViaje.username).trim();
     if (username.isEmpty) return null;
 
-    final users = dp.getSystemUsersByCooperative(
+    final users = context.read<UsersProvider>().usersForCooperative(
       widget.cooperative.id,
       cooperativeName: widget.cooperative.name,
     );

@@ -23,6 +23,27 @@ class SystemUser {
     required this.status,
   });
 
+  /// Nombre completo de la persona asociada (o vacío si no hay datos).
+  String get fullName =>
+      [nombre.trim(), apellido.trim()].where((p) => p.isNotEmpty).join(' ');
+
+  /// Nombre para mostrar en la interfaz.
+  String get displayName => fullName.isNotEmpty ? fullName : username;
+
+  /// Iniciales para avatares.
+  String get initials {
+    final source = displayName.trim();
+    if (source.isEmpty) return '?';
+    final parts =
+        source.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return source
+        .substring(0, source.length >= 2 ? 2 : 1)
+        .toUpperCase();
+  }
+
   SystemUser copyWith({
     String? id,
     String? username,

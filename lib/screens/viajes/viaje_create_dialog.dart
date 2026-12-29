@@ -6,6 +6,7 @@ import '../../models/route.dart';
 import '../../models/system_user.dart';
 import '../../models/transport_unit.dart';
 import '../../providers/data_provider.dart';
+import '../../providers/users_provider.dart';
 import '../../services/api_service.dart';
 
 /// Diálogo para la creación de un nuevo viaje.
@@ -111,8 +112,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
       // Si la lista vino vacía desde el endpoint por nombre, intentar con el DataProvider
       List<SystemUser> finalUsers = users;
       if (finalUsers.isEmpty && mounted) {
-        final dp = context.read<DataProvider>();
-        finalUsers = dp.getSystemUsersByCooperative(
+        finalUsers = context.read<UsersProvider>().usersForCooperative(
           widget.cooperative.id,
           cooperativeName: widget.cooperative.name,
         );
@@ -151,9 +151,8 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
       }
     } catch (e) {
       if (mounted) {
-        // Fallback a los usuarios cacheados en DataProvider
-        final dp = context.read<DataProvider>();
-        final fallbackUsers = dp.getSystemUsersByCooperative(
+        // Fallback a los usuarios cacheados en UsersProvider
+        final fallbackUsers = context.read<UsersProvider>().usersForCooperative(
           widget.cooperative.id,
           cooperativeName: widget.cooperative.name,
         );
