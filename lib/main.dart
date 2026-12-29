@@ -40,7 +40,7 @@ class MyApp extends StatelessWidget {
                 ),
               );
             }
-
+//gijpk
             return authProvider.isAuthenticated
                 ? const HomeScreen()
                 : const LoginScreen();
