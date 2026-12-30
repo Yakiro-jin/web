@@ -9,6 +9,7 @@ import '../models/driver.dart';
 import '../models/viaje.dart';
 import '../models/system_user.dart';
 import '../models/punto_control.dart';
+import '../models/licencia.dart';
 
 
 class ApiService {
@@ -904,6 +905,133 @@ class ApiService {
       throw Exception('Failed to update usuario: ${response.body}');
     } catch (e) {
       debugPrint('Error updating usuario: $e');
+      rethrow;
+    }
+  }
+
+  // --- LICENCIAS ENDPOINTS ---
+
+  static Future<List<Licencia>> getLicencias() async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/licencias/Obtener-Licencias');
+    debugPrint('GET: $url');
+    try {
+      final response = await _client.get(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        List<dynamic> list = [];
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map && decoded['control'] is List) {
+          list = decoded['control'] as List;
+        }
+        return list
+            .map((e) => Licencia.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+      throw Exception('Failed to load licencias: ${response.statusCode} - ${response.body}');
+    } catch (e) {
+      debugPrint('Error getting licencias: $e');
+      rethrow;
+    }
+  }
+
+  static Future<Licencia> createLicencia({
+    required String licencia,
+    required String fechav,
+    required String tipoLicencia,
+    required String username,
+  }) async {
+    final url = Uri.parse('${ApiConfig.baseUrl}/licencias/Crear-Licencia');
+    debugPrint('POST: $url');
+    final body = jsonEncode({
+      'licencia': licencia,
+      'fechav': fechav,
+      'tipo_licencia': tipoLicencia,
+      'username': username,
+    });
+    debugPrint('Body: $body');
+    try {
+      final response = await _client.post(url, headers: _headers, body: body);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['control'] is Map) {
+          return Licencia.fromJson(
+              Map<String, dynamic>.from(decoded['control'] as Map));
+        }
+        return Licencia(
+          licencia: licencia,
+          fechav: fechav,
+          tipoLicencia: tipoLicencia,
+          username: username,
+        );
+      }
+      throw Exception('Failed to create licencia: ${response.statusCode} - ${response.body}');
+    } catch (e) {
+      debugPrint('Error creating licencia: $e');
+      rethrow;
+    }
+  }
+
+  static Future<Licencia> updateLicencia(
+    String id, {
+    String? fechav,
+    String? tipoLicencia,
+    String? username,
+  }) async {
+    final url = Uri.parse(
+        '${ApiConfig.baseUrl}/licencias/Actualizar-Licencia/${Uri.encodeComponent(id)}');
+    debugPrint('PATCH: $url');
+    final body = jsonEncode({
+      if (fechav != null) 'fechav': fechav,
+      if (tipoLicencia != null) 'tipo_licencia': tipoLicencia,
+      if (username != null) 'username': username,
+    });
+    debugPrint('Body: $body');
+    try {
+      final response = await _client.patch(url, headers: _headers, body: body);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['control'] is Map) {
+          final parsed = Licencia.fromJson(
+              Map<String, dynamic>.from(decoded['control'] as Map));
+          return parsed.username.isEmpty
+              ? Licencia(
+                  licencia: parsed.licencia.isNotEmpty ? parsed.licencia : id,
+                  fechav: fechav ?? parsed.fechav,
+                  tipoLicencia: tipoLicencia ?? parsed.tipoLicencia,
+                  username: username ?? '',
+                )
+              : parsed;
+        }
+        return Licencia(
+          licencia: id,
+          fechav: fechav ?? '',
+          tipoLicencia: tipoLicencia ?? '',
+          username: username ?? '',
+        );
+      }
+      throw Exception('Failed to update licencia: ${response.statusCode} - ${response.body}');
+    } catch (e) {
+      debugPrint('Error updating licencia: $e');
+      rethrow;
+    }
+  }
+
+  static Future<void> deleteLicencia(String id) async {
+    final url = Uri.parse(
+        '${ApiConfig.baseUrl}/licencias/Eliminar-Licencia/${Uri.encodeComponent(id)}');
+    debugPrint('DELETE: $url');
+    try {
+      final response = await _client.delete(url, headers: _headers);
+      debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
+      if (response.statusCode != 200 && response.statusCode != 204) {
+        throw Exception('Failed to delete licencia: ${response.statusCode} - ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('Error deleting licencia: $e');
       rethrow;
     }
   }

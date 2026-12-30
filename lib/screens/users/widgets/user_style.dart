@@ -24,10 +24,10 @@ UserRoleStyle userRoleStyle(String rol) {
         background: Colors.deepPurple.shade50,
         icon: Icons.admin_panel_settings_rounded,
       );
-    case 'fiscal':
+    case 'superadmin':
       return UserRoleStyle(
-        foreground: Colors.blue.shade700,
-        background: Colors.blue.shade50,
+        foreground: Colors.indigo.shade700,
+        background: Colors.indigo.shade50,
         icon: Icons.verified_user_rounded,
       );
     case 'conductor':

@@ -5,9 +5,12 @@ import 'package:provider/provider.dart';
 
 import '../../models/cooperative.dart';
 import '../../models/driver.dart';
+import '../../models/licencia.dart';
 import '../../models/system_user.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
+import '../../services/api_service.dart';
 
 /// Formulario para crear o editar un usuario del sistema.
 ///
@@ -42,7 +45,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
   final TextEditingController _telefonoController = TextEditingController();
   final TextEditingController _edadController = TextEditingController();
 
-  final List<String> _roles = ['Admin', 'Fiscal', 'Conductor'];
+  final List<String> _roles = ['Admin', 'Conductor'];
   String _selectedRol = 'Admin';
   bool _statusActivo = true;
   bool _isLoading = false;
@@ -50,11 +53,31 @@ class _UserFormScreenState extends State<UserFormScreen> {
   Cooperative? _selectedCooperativa;
   String _lastAutofilledCedula = '';
 
+  // Licencia de conducir (solo aplica a usuarios con rol Conductor).
+  final TextEditingController _licenciaNumeroController =
+      TextEditingController();
+  final TextEditingController _licenciaFechaController = TextEditingController();
+  final List<String> _tiposLicencia = ['5ta', '4ta', '3ra', '2da', '1ra'];
+  String _selectedTipoLicencia = '5ta';
+  Licencia? _existingLicencia;
+  bool _isLoadingLicencia = false;
+
   bool get isEditing => widget.user != null;
+
+  bool get _isConductor => _selectedRol.trim().toLowerCase() == 'conductor';
+
+  bool get _editingSuperadmin =>
+      widget.user != null &&
+      widget.user!.rol.trim().toLowerCase() == 'superadmin';
 
   @override
   void initState() {
     super.initState();
+
+    final auth = context.read<AuthProvider>();
+    if (auth.isSuperadmin) {
+      _roles.add('Superadmin');
+    }
 
     _usernameController.text = widget.user?.username ?? '';
     _nombreController.text = widget.user?.nombre ?? '';
@@ -102,9 +125,23 @@ class _UserFormScreenState extends State<UserFormScreen> {
             }
           }
         }
+
+        _loadLicencia();
       });
-    } else if (widget.cooperative != null) {
-      _selectedCooperativa = widget.cooperative;
+    } else {
+      if (widget.cooperative != null) {
+        _selectedCooperativa = widget.cooperative;
+      } else if (!auth.isSuperadmin) {
+        // Un Admin solo puede crear usuarios en su propia cooperativa.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final dp = context.read<DataProvider>();
+          final coops = _availableCooperatives(dp, auth);
+          if (coops.length == 1) {
+            setState(() => _selectedCooperativa = coops.first);
+          }
+        });
+      }
     }
   }
 
@@ -118,7 +155,164 @@ class _UserFormScreenState extends State<UserFormScreen> {
     _emailController.dispose();
     _telefonoController.dispose();
     _edadController.dispose();
+    _licenciaNumeroController.dispose();
+    _licenciaFechaController.dispose();
     super.dispose();
+  }
+
+  /// Cooperativas visibles para el usuario autenticado: todas para Superadmin
+  /// y solo la asignada para Admin.
+  List<Cooperative> _availableCooperatives(
+      DataProvider dp, AuthProvider auth) {
+    if (auth.isSuperadmin) return dp.cooperatives;
+    final target = (auth.currentUser?.cooperativaId ?? '').trim().toLowerCase();
+    if (target.isNotEmpty) {
+      final filtered = dp.cooperatives.where((c) {
+        return c.id.trim().toLowerCase() == target ||
+            c.name.trim().toLowerCase() == target;
+      }).toList();
+      if (filtered.isNotEmpty) return filtered;
+    }
+    if (widget.cooperative != null) return [widget.cooperative!];
+    return dp.cooperatives;
+  }
+
+  String _formatIsoDate(String raw) {
+    final parsed = DateTime.tryParse(raw.trim());
+    if (parsed == null) return raw.trim();
+    final month = parsed.month.toString().padLeft(2, '0');
+    final day = parsed.day.toString().padLeft(2, '0');
+    return '${parsed.year.toString().padLeft(4, '0')}-$month-$day';
+  }
+
+  Future<void> _loadLicencia() async {
+    final username = widget.user?.username.trim() ?? '';
+    if (username.isEmpty) return;
+    setState(() => _isLoadingLicencia = true);
+    try {
+      final licencias = await ApiService.getLicencias();
+      Licencia? found;
+      for (final licencia in licencias) {
+        if (licencia.username.trim().toLowerCase() == username.toLowerCase()) {
+          found = licencia;
+          break;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _existingLicencia = found;
+        if (found != null) {
+          _licenciaNumeroController.text = found.licencia;
+          _licenciaFechaController.text = _formatIsoDate(found.fechav);
+          final tipo = found.tipoLicencia.trim();
+          if (tipo.isNotEmpty) {
+            if (!_tiposLicencia
+                .any((t) => t.toLowerCase() == tipo.toLowerCase())) {
+              _tiposLicencia.add(tipo);
+            }
+            _selectedTipoLicencia = _tiposLicencia
+                .firstWhere((t) => t.toLowerCase() == tipo.toLowerCase());
+          }
+        }
+      });
+    } catch (e) {
+      debugPrint('Error loading licencia: $e');
+    } finally {
+      if (mounted) setState(() => _isLoadingLicencia = false);
+    }
+  }
+
+  Future<void> _pickLicenciaDate() async {
+    final current = DateTime.tryParse(_licenciaFechaController.text.trim());
+    final initial = current ?? DateTime.now().add(const Duration(days: 365));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null) return;
+    setState(() {
+      _licenciaFechaController.text = _formatIsoDate(picked.toIso8601String());
+    });
+  }
+
+  Future<void> _saveLicencia({required String username}) async {
+    final numero = _licenciaNumeroController.text.trim();
+    final fecha = _licenciaFechaController.text.trim();
+    final tipo = _selectedTipoLicencia.trim();
+    if (_existingLicencia == null) {
+      final creada = await ApiService.createLicencia(
+        licencia: numero,
+        fechav: fecha,
+        tipoLicencia: tipo,
+        username: username,
+      );
+      if (mounted) {
+        setState(() => _existingLicencia = creada);
+      }
+    } else {
+      final actualizada = await ApiService.updateLicencia(
+        _existingLicencia!.licencia,
+        fechav: fecha,
+        tipoLicencia: tipo,
+        username: username,
+      );
+      if (mounted) {
+        setState(() => _existingLicencia = actualizada);
+      }
+    }
+  }
+
+  Future<void> _confirmDeleteLicencia() async {
+    final licencia = _existingLicencia;
+    if (licencia == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Eliminar licencia'),
+        content: Text(
+            '¿Seguro que deseas eliminar la licencia ${licencia.licencia}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isLoading = true);
+    try {
+      await ApiService.deleteLicencia(licencia.licencia);
+      if (!mounted) return;
+      setState(() {
+        _existingLicencia = null;
+        _licenciaNumeroController.clear();
+        _licenciaFechaController.clear();
+        _selectedTipoLicencia = _tiposLicencia.first;
+      });
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Licencia eliminada exitosamente')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+              'No se pudo eliminar la licencia: ${_friendlyError(e)}'),
+          backgroundColor: Colors.red.shade600,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   Driver? _findDriverByCedula(List<Driver> drivers, String cedula) {
@@ -162,6 +356,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
   }
 
   Future<void> _handleSave() async {
+    if (_isLoading || _isLoadingLicencia) return;
     if (!_formKey.currentState!.validate()) return;
 
     final messenger = ScaffoldMessenger.of(context);
@@ -170,6 +365,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
 
     final dp = context.read<DataProvider>();
     final up = context.read<UsersProvider>();
+    final auth = context.read<AuthProvider>();
+    String? customError;
 
     try {
       if (isEditing) {
@@ -183,6 +380,15 @@ class _UserFormScreenState extends State<UserFormScreen> {
           password: _passwordController.text,
         );
         await up.updateUser(updatedUser);
+        if (_isConductor) {
+          try {
+            await _saveLicencia(username: updatedUser.username);
+          } catch (licError) {
+            customError =
+                'Usuario actualizado, pero no se pudo guardar la licencia: ${_friendlyError(licError)}';
+            rethrow;
+          }
+        }
 
         if (!mounted) return;
         navigator.pop();
@@ -203,7 +409,10 @@ class _UserFormScreenState extends State<UserFormScreen> {
         final email = _emailController.text.trim();
         final telefono = _telefonoController.text.trim();
         final edad = int.tryParse(_edadController.text.trim()) ?? 0;
-        final coopId = _selectedCooperativa?.id ?? '';
+        final coops = _availableCooperatives(dp, auth);
+        final selectedCoopForSave = _selectedCooperativa ??
+            (coops.length == 1 ? coops.first : null);
+        final coopId = selectedCoopForSave?.id ?? '';
 
         final existingDriver = _findDriverByCedula(dp.drivers, cedula);
 
@@ -235,9 +444,26 @@ class _UserFormScreenState extends State<UserFormScreen> {
           user: newUser,
           persona: persona,
           personAlreadyExists: existingDriver != null,
-          cooperatives: dp.cooperatives,
+          cooperatives: coops,
           drivers: dp.drivers,
         );
+
+        if (_isConductor) {
+          try {
+            await _saveLicencia(username: username);
+          } catch (licError) {
+            // Revertir el usuario si no se pudo crear su licencia obligatoria.
+            try {
+              await up.deleteUser(newUser);
+            } catch (rollbackError) {
+              debugPrint(
+                  'No se pudo revertir el usuario tras fallar la licencia: $rollbackError');
+            }
+            customError =
+                'No se pudo crear la licencia del conductor: ${_friendlyError(licError)}';
+            rethrow;
+          }
+        }
 
         // Sincronizar personas y el mapeo persona -> cooperativa local.
         await dp.refreshDrivers();
@@ -257,7 +483,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'No se pudo ${isEditing ? 'actualizar' : 'registrar'} el usuario: ${_friendlyError(e)}',
+            customError ??
+                'No se pudo ${isEditing ? 'actualizar' : 'registrar'} el usuario: ${_friendlyError(e)}',
           ),
           backgroundColor: Colors.red.shade600,
         ),
@@ -270,7 +497,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
   @override
   Widget build(BuildContext context) {
     final dp = context.watch<DataProvider>();
-    final cooperativas = dp.cooperatives;
+    final auth = context.watch<AuthProvider>();
+    final cooperativas = _availableCooperatives(dp, auth);
 
     Cooperative? selectedCoop;
     if (_selectedCooperativa != null) {
@@ -280,6 +508,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
           break;
         }
       }
+    }
+    if (selectedCoop == null && !auth.isSuperadmin && cooperativas.length == 1) {
+      selectedCoop = cooperativas.first;
     }
 
     final existingDriver = !isEditing
@@ -478,9 +709,11 @@ class _UserFormScreenState extends State<UserFormScreen> {
                                 ),
                               );
                             }).toList(),
-                            onChanged: (val) {
-                              setState(() => _selectedCooperativa = val);
-                            },
+                            onChanged: auth.isSuperadmin
+                                ? (val) {
+                                    setState(() => _selectedCooperativa = val);
+                                  }
+                                : null,
                             validator: (v) =>
                                 v == null ? 'Seleccione una cooperativa' : null,
                           ),
@@ -561,16 +794,25 @@ class _UserFormScreenState extends State<UserFormScreen> {
                                   style: GoogleFonts.poppins(fontSize: 13.5)),
                             );
                           }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _selectedRol = val);
-                            }
-                          },
+                          onChanged: (!auth.isSuperadmin && _editingSuperadmin)
+                              ? null
+                              : (val) {
+                                  if (val != null) {
+                                    setState(() => _selectedRol = val);
+                                  }
+                                },
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 24),
+                  if (_isConductor) ...[
+                    _buildSectionTitle(
+                        'Licencia de conducir', Icons.credit_card_rounded),
+                    const SizedBox(height: 12),
+                    _buildLicenciaCard(),
+                    const SizedBox(height: 24),
+                  ],
                   _buildSectionTitle(
                       'Seguridad y estado', Icons.lock_outline_rounded),
                   const SizedBox(height: 12),
@@ -682,7 +924,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
                       Expanded(
                         flex: 2,
                         child: ElevatedButton(
-                          onPressed: _isLoading ? null : _handleSave,
+                          onPressed: (_isLoading || _isLoadingLicencia)
+                              ? null
+                              : _handleSave,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.teal.shade700,
                             foregroundColor: Colors.white,
@@ -716,6 +960,116 @@ class _UserFormScreenState extends State<UserFormScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildLicenciaCard() {
+    final editingLicense = _existingLicencia != null;
+    return _buildCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_isLoadingLicencia)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          else ...[
+            if (editingLicense) ...[
+              _buildInfoBanner(
+                'Licencia registrada para ${_existingLicencia!.username}. '
+                'Puedes actualizar su tipo o fecha de vencimiento.',
+              ),
+              const SizedBox(height: 12),
+            ],
+            _responsivePair(
+              context,
+              TextFormField(
+                controller: _licenciaNumeroController,
+                enabled: !editingLicense,
+                textCapitalization: TextCapitalization.characters,
+                decoration: _inputDecoration(
+                  label: 'Número de licencia',
+                  icon: Icons.credit_card_rounded,
+                ).copyWith(
+                  fillColor:
+                      editingLicense ? Colors.grey.shade100 : Colors.white,
+                ),
+                validator: (v) {
+                  if (!_isConductor || editingLicense) return null;
+                  final value = (v ?? '').trim();
+                  if (value.isEmpty) return 'Campo requerido';
+                  if (value.length > 50) return 'Máximo 50 caracteres';
+                  return null;
+                },
+              ),
+              DropdownButtonFormField<String>(
+                key: ValueKey('tipo_licencia_$_selectedTipoLicencia'),
+                initialValue: _selectedTipoLicencia,
+                decoration: _inputDecoration(
+                  label: 'Tipo de licencia',
+                  icon: Icons.category_outlined,
+                ),
+                items: _tiposLicencia.map((tipo) {
+                  return DropdownMenuItem(
+                    value: tipo,
+                    child: Text(tipo,
+                        style: GoogleFonts.poppins(fontSize: 13.5)),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() => _selectedTipoLicencia = val);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _licenciaFechaController,
+              readOnly: true,
+              onTap: _pickLicenciaDate,
+              decoration: _inputDecoration(
+                label: 'Fecha de vencimiento',
+                icon: Icons.event_rounded,
+                suffixIcon: IconButton(
+                  tooltip: 'Seleccionar fecha',
+                  icon: const Icon(Icons.calendar_month_rounded),
+                  onPressed: _pickLicenciaDate,
+                ),
+              ),
+              validator: (v) {
+                if (!_isConductor) return null;
+                final value = (v ?? '').trim();
+                if (value.isEmpty) return 'Campo requerido';
+                if (DateTime.tryParse(value) == null) return 'Fecha inválida';
+                return null;
+              },
+            ),
+            if (editingLicense) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _confirmDeleteLicencia,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Eliminar licencia'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red.shade700,
+                    side: BorderSide(color: Colors.red.shade200),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ],
       ),
     );
   }

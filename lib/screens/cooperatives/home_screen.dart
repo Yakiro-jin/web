@@ -279,6 +279,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// filtro y el contexto de los datos mostrados en la pantalla.
   void _showCooperativeSelectionDialog(
       BuildContext context, DataProvider dataProvider) {
+    if (!context.read<AuthProvider>().isSuperadmin) return;
     final cooperatives = dataProvider.cooperatives;
 
     showDialog(
@@ -364,7 +365,32 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     return Consumer<DataProvider>(
       builder: (context, dataProvider, child) {
-        final cooperatives = dataProvider.cooperatives;
+        final auth = context.watch<AuthProvider>();
+        final isSuperadmin = auth.isSuperadmin;
+        final allCooperatives = dataProvider.cooperatives;
+
+        // Un Admin queda fijado a su cooperativa asignada; solo Superadmin
+        // puede ver y cambiar entre todas las cooperativas.
+        List<Cooperative> cooperatives;
+        if (isSuperadmin) {
+          cooperatives = allCooperatives;
+        } else {
+          final adminCoopId =
+              (auth.currentUser?.cooperativaId ?? '').trim().toLowerCase();
+          Cooperative? adminCoop;
+          if (adminCoopId.isNotEmpty) {
+            for (final coop in allCooperatives) {
+              if (coop.id.trim().toLowerCase() == adminCoopId ||
+                  coop.name.trim().toLowerCase() == adminCoopId) {
+                adminCoop = coop;
+                break;
+              }
+            }
+          }
+          adminCoop ??=
+              allCooperatives.isNotEmpty ? allCooperatives.first : null;
+          cooperatives = adminCoop != null ? [adminCoop] : <Cooperative>[];
+        }
 
         // Carga inicial de usuarios cuando los datos base ya están disponibles.
         if (!dataProvider.isLoading && cooperatives.isNotEmpty) {
@@ -375,7 +401,7 @@ class _HomeScreenState extends State<HomeScreen>
                 !usersProvider.isLoading &&
                 usersProvider.error == null) {
               usersProvider.refresh(
-                cooperatives: dataProvider.cooperatives,
+                cooperatives: cooperatives,
                 drivers: dataProvider.drivers,
               );
             }
@@ -441,16 +467,17 @@ class _HomeScreenState extends State<HomeScreen>
                     }
                   },
                   itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: 'add',
-                      child: Row(
-                        children: [
-                          Icon(Icons.add_business_rounded),
-                          SizedBox(width: 8),
-                          Text('Agregar cooperativa'),
-                        ],
+                    if (isSuperadmin)
+                      const PopupMenuItem(
+                        value: 'add',
+                        child: Row(
+                          children: [
+                            Icon(Icons.add_business_rounded),
+                            SizedBox(width: 8),
+                            Text('Agregar cooperativa'),
+                          ],
+                        ),
                       ),
-                    ),
                     const PopupMenuItem(
                       value: 'logout',
                       child: Row(
@@ -495,38 +522,42 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Registra una cooperativa para comenzar a gestionar rutas, unidades y conductores.',
+                      isSuperadmin
+                          ? 'Registra una cooperativa para comenzar a gestionar rutas, unidades y conductores.'
+                          : 'Tu usuario no tiene una cooperativa asignada. Contacta a un Superadmin.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.grey.shade500),
                     ),
                     const SizedBox(height: 24),
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        final newId = await Navigator.of(context).push<String>(
-                          MaterialPageRoute(
-                            builder: (context) => const CooperativeFormScreen(),
-                          ),
-                        );
-                        if (newId != null && mounted) {
-                          setState(() {
-                            _selectedCooperativeId = newId;
-                            _selectedFilterRouteId = null;
-                          });
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1A1F2B),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 16),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
+                    if (isSuperadmin)
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                          final newId = await Navigator.of(context).push<String>(
+                            MaterialPageRoute(
+                              builder: (context) =>
+                                  const CooperativeFormScreen(),
+                            ),
+                          );
+                          if (newId != null && mounted) {
+                            setState(() {
+                              _selectedCooperativeId = newId;
+                              _selectedFilterRouteId = null;
+                            });
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1A1F2B),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 24, vertical: 16),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(Icons.add_business_rounded),
+                        label: Text('Crear Cooperativa',
+                            style: GoogleFonts.poppins(
+                                fontWeight: FontWeight.w600)),
                       ),
-                      icon: const Icon(Icons.add_business_rounded),
-                      label: Text('Crear Cooperativa',
-                          style:
-                              GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-                    ),
                   ],
                 ),
               ),
@@ -534,6 +565,10 @@ class _HomeScreenState extends State<HomeScreen>
           );
         }
 
+        if (!isSuperadmin && cooperatives.isNotEmpty) {
+          // El Admin siempre queda fijado a su propia cooperativa.
+          _selectedCooperativeId = cooperatives.first.id;
+        }
         _selectedCooperativeId ??= cooperatives.first.id;
 
         final matching =
@@ -569,46 +604,49 @@ class _HomeScreenState extends State<HomeScreen>
               backgroundColor: const Color(0xFF1A1F2B),
               foregroundColor: Colors.white,
               actions: [
-                TextButton.icon(
-                  onPressed: () =>
-                      _showCooperativeSelectionDialog(context, dataProvider),
-                  icon:
-                      const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-                  label: Text('Cambiar Cooperativa',
-                      style: GoogleFonts.poppins(color: Colors.white)),
-                ),
-                TextButton.icon(
-                  onPressed: () async {
-                    final newId = await Navigator.of(context).push<String>(
-                      MaterialPageRoute(
-                        builder: (context) => const CooperativeFormScreen(),
-                      ),
-                    );
-                    if (newId != null && mounted) {
-                      setState(() {
-                        _selectedCooperativeId = newId;
-                        _selectedFilterRouteId = null;
-                      });
-                    }
-                  },
-                  icon: const Icon(Icons.add_business_rounded,
-                      color: Colors.white),
-                  label: Text('Nueva Cooperativa',
-                      style: GoogleFonts.poppins(color: Colors.white)),
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => CooperativeFormScreen(
-                            cooperative: activeCooperative),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.edit_rounded, color: Colors.white),
-                  label: Text('Editar Actual',
-                      style: GoogleFonts.poppins(color: Colors.white)),
-                ),
+                if (isSuperadmin)
+                  TextButton.icon(
+                    onPressed: () =>
+                        _showCooperativeSelectionDialog(context, dataProvider),
+                    icon: const Icon(Icons.swap_horiz_rounded,
+                        color: Colors.white),
+                    label: Text('Cambiar Cooperativa',
+                        style: GoogleFonts.poppins(color: Colors.white)),
+                  ),
+                if (isSuperadmin)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final newId = await Navigator.of(context).push<String>(
+                        MaterialPageRoute(
+                          builder: (context) => const CooperativeFormScreen(),
+                        ),
+                      );
+                      if (newId != null && mounted) {
+                        setState(() {
+                          _selectedCooperativeId = newId;
+                          _selectedFilterRouteId = null;
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.add_business_rounded,
+                        color: Colors.white),
+                    label: Text('Nueva Cooperativa',
+                        style: GoogleFonts.poppins(color: Colors.white)),
+                  ),
+                if (isSuperadmin)
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (context) => CooperativeFormScreen(
+                              cooperative: activeCooperative),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.edit_rounded, color: Colors.white),
+                    label: Text('Editar Actual',
+                        style: GoogleFonts.poppins(color: Colors.white)),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.logout_rounded),
                   tooltip: 'Cerrar Sesión',
@@ -730,48 +768,50 @@ class _HomeScreenState extends State<HomeScreen>
                   }
                 },
                 itemBuilder: (context) => [
-                  const PopupMenuItem(
-                    value: 'change',
-                    child: Row(
-                      children: [
-                        Icon(Icons.swap_horiz_rounded),
-                        SizedBox(width: 8),
-                        Text('Cambiar cooperativa'),
-                      ],
+                  if (isSuperadmin) ...[
+                    const PopupMenuItem(
+                      value: 'change',
+                      child: Row(
+                        children: [
+                          Icon(Icons.swap_horiz_rounded),
+                          SizedBox(width: 8),
+                          Text('Cambiar cooperativa'),
+                        ],
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'add',
-                    child: Row(
-                      children: [
-                        Icon(Icons.add_business_rounded),
-                        SizedBox(width: 8),
-                        Text('Agregar nueva cooperativa'),
-                      ],
+                    const PopupMenuItem(
+                      value: 'add',
+                      child: Row(
+                        children: [
+                          Icon(Icons.add_business_rounded),
+                          SizedBox(width: 8),
+                          Text('Agregar nueva cooperativa'),
+                        ],
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_rounded),
-                        SizedBox(width: 8),
-                        Text('Editar cooperativa actual'),
-                      ],
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_rounded),
+                          SizedBox(width: 8),
+                          Text('Editar cooperativa actual'),
+                        ],
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_rounded, color: Colors.red),
-                        SizedBox(width: 8),
-                        Text('Eliminar cooperativa actual',
-                            style: TextStyle(color: Colors.red)),
-                      ],
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_rounded, color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('Eliminar cooperativa actual',
+                              style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
                     ),
-                  ),
-                  const PopupMenuDivider(),
+                    const PopupMenuDivider(),
+                  ],
                   const PopupMenuItem(
                     value: 'logout',
                     child: Row(

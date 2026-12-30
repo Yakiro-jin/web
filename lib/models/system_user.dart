@@ -91,6 +91,13 @@ class SystemUser {
     String extractedNombre = '';
     String extractedApellido = '';
     String extractedCorreo = '';
+    if (json['persona'] is Map) {
+      final persona = json['persona'] as Map;
+      extractedCedula = (persona['cedula'] ?? '').toString();
+      extractedNombre = (persona['nombre'] ?? '').toString();
+      extractedApellido = (persona['apellido'] ?? '').toString();
+      extractedCorreo = (persona['email'] ?? '').toString();
+    }
     if (json['cedula_id'] != null) {
       if (json['cedula_id'] is Map) {
         extractedCedula = (json['cedula_id']['cedula'] ?? '').toString();
