@@ -950,13 +950,26 @@ class DataProvider with ChangeNotifier {
   }
 
   List<TransportUnit> getUnitsByRoute(String routeId) {
-    // Obtener las placas de los vehículos que tienen un viaje activo para esta ruta
-    final activePlatesForRoute = _viajes
-        .where((v) => v.idRuta == routeId || v.rutaNumero == routeId)
-        .map((v) => v.idVehiculo.isNotEmpty ? v.idVehiculo : (v.vehiculoPlaca ?? ''))
+    // Solo se consideran unidades activas: aquellas con un viaje en curso
+    // (sin fecha_final) asociado a esta ruta.
+    final targetRoute = routeId.trim().toLowerCase();
+    final activePlatesForRoute = activeViajes
+        .where((v) {
+          final idRuta = v.idRuta.trim().toLowerCase();
+          final rutaNumero = (v.rutaNumero ?? '').trim().toLowerCase();
+          return idRuta == targetRoute || rutaNumero == targetRoute;
+        })
+        .map((v) => (v.idVehiculo.isNotEmpty
+                ? v.idVehiculo
+                : (v.vehiculoPlaca ?? ''))
+            .trim()
+            .toUpperCase())
+        .where((plate) => plate.isNotEmpty)
         .toSet();
 
-    return _units.where((u) => activePlatesForRoute.contains(u.plate)).toList();
+    return _units
+        .where((u) => activePlatesForRoute.contains(u.plate.trim().toUpperCase()))
+        .toList();
   }
 
   List<TransportUnit> getUnitsByCooperative(String cooperativeId) {
