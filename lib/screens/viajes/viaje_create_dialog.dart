@@ -96,6 +96,13 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
         coopId == widget.cooperative.name.trim().toLowerCase();
   }
 
+  /// Solo los usuarios con rol Conductor pueden seleccionarse para un viaje.
+  /// La comparación ignora mayúsculas/minúsculas porque el backend puede
+  /// devolver valores como "conductor" o "Conductor".
+  static bool _isDriverRole(SystemUser user) {
+    return user.rol.trim().toLowerCase() == 'conductor';
+  }
+
   Future<void> _loadCooperativeUsers() async {
     setState(() {
       _isLoadingUsers = true;
@@ -106,16 +113,22 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
       // 1. Obtener los usuarios de la cooperativa a través del endpoint
       final fetched =
           await ApiService.getUsuariosPorCooperativa(widget.cooperative.name);
-      final users =
-          fetched.where(_belongsToCurrentCooperative).toList();
+      final users = fetched
+          .where(_belongsToCurrentCooperative)
+          .where(_isDriverRole)
+          .toList();
 
       // Si la lista vino vacía desde el endpoint por nombre, intentar con el DataProvider
       List<SystemUser> finalUsers = users;
       if (finalUsers.isEmpty && mounted) {
-        finalUsers = context.read<UsersProvider>().usersForCooperative(
-          widget.cooperative.id,
-          cooperativeName: widget.cooperative.name,
-        );
+        finalUsers = context
+            .read<UsersProvider>()
+            .usersForCooperative(
+              widget.cooperative.id,
+              cooperativeName: widget.cooperative.name,
+            )
+            .where(_isDriverRole)
+            .toList();
       }
 
       if (mounted) {
@@ -152,10 +165,14 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
     } catch (e) {
       if (mounted) {
         // Fallback a los usuarios cacheados en UsersProvider
-        final fallbackUsers = context.read<UsersProvider>().usersForCooperative(
-          widget.cooperative.id,
-          cooperativeName: widget.cooperative.name,
-        );
+        final fallbackUsers = context
+            .read<UsersProvider>()
+            .usersForCooperative(
+              widget.cooperative.id,
+              cooperativeName: widget.cooperative.name,
+            )
+            .where(_isDriverRole)
+            .toList();
 
         setState(() {
           _coopUsers = fallbackUsers;
@@ -183,7 +200,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
   Future<void> _handleCreateViaje() async {
     final dp = context.read<DataProvider>();
     if (_selectedUser == null) {
-      setState(() => _errorMessage = 'Por favor selecciona un conductor/usuario');
+      setState(() => _errorMessage = 'Por favor selecciona un conductor');
       return;
     }
     if (_isUserOccupied(dp, _selectedUser!.username)) {
@@ -358,7 +375,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                     children: [
                       // 1. Selector de Usuario / Conductor
                       Text(
-                        '1. Seleccionar Conductor / Usuario',
+                        '1. Seleccionar Conductor',
                         style: GoogleFonts.poppins(
                           fontWeight: FontWeight.w600,
                           fontSize: 14,
@@ -389,7 +406,7 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
                             border: Border.all(color: Colors.amber.shade200),
                           ),
                           child: const Text(
-                            'No se encontraron usuarios para esta cooperativa.',
+                            'No se encontraron conductores para esta cooperativa.',
                             style: TextStyle(fontSize: 13, color: Colors.brown),
                           ),
                         )

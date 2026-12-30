@@ -422,7 +422,14 @@ class ApiService {
       final response = await _client.patch(url, headers: _headers, body: body);
       debugPrint('Status: ${response.statusCode}, Body: ${response.body}');
       if (response.statusCode == 200) {
-        return TransportUnit.fromJson(jsonDecode(response.body));
+        final decoded = jsonDecode(response.body);
+        final data = decoded is Map<String, dynamic> && decoded['vehiculo'] is Map
+            ? Map<String, dynamic>.from(decoded['vehiculo'] as Map)
+            : decoded as Map<String, dynamic>;
+        final updated = TransportUnit.fromJson(data);
+        return updated.cooperativeId.isEmpty
+            ? updated.copyWith(cooperativeId: unit.cooperativeId)
+            : updated;
       } else {
         throw Exception('Failed to update vehicle: ${response.statusCode}');
       }
