@@ -3,9 +3,11 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/cooperative.dart';
+import '../../models/driver.dart';
 import '../../models/system_user.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
+import '../../utils/formatters.dart';
 import 'user_form_screen.dart';
 import '../../widgets/section_header_card.dart';
 import 'widgets/delete_user_dialog.dart';
@@ -99,30 +101,47 @@ class _UsersTabState extends State<UsersTab> {
     });
   }
 
-  void _openCreate() {
-    Navigator.of(context).push(
+  Future<void> _openCreate() async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => UserFormScreen(cooperative: widget.cooperative),
       ),
     );
+    if (!mounted) return;
+    await context.read<UsersProvider>().refreshLicencias();
   }
 
-  void _openEdit(SystemUser user) {
-    Navigator.of(context).push(
+  Future<void> _openEdit(SystemUser user) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => UserFormScreen(user: user),
       ),
     );
+    if (!mounted) return;
+    await context.read<UsersProvider>().refreshLicencias();
+  }
+
+  Driver? _driverFor(DataProvider dp, SystemUser user) {
+    final cedula = user.cedula.trim();
+    if (cedula.isEmpty) return null;
+    for (final driver in dp.drivers) {
+      if (driver.id.trim() == cedula) return driver;
+    }
+    return null;
   }
 
   Future<void> _openDetails(SystemUser user) async {
+    final dp = context.read<DataProvider>();
+    final up = context.read<UsersProvider>();
     final edit = await showUserDetailsDialog(
       context,
       user: user,
       cooperativeName: widget.cooperative.name,
+      licencia: up.licenciaForUser(user),
+      driver: _driverFor(dp, user),
     );
     if (edit == true && mounted) {
-      _openEdit(user);
+      await _openEdit(user);
     }
   }
 
@@ -189,6 +208,14 @@ class _UsersTabState extends State<UsersTab> {
 
     final activos = users.where((u) => u.status).length;
     final inactivos = users.length - activos;
+    final conductoresActivos = users
+        .where((u) =>
+            u.status && u.rol.trim().toLowerCase() == 'conductor')
+        .length;
+    final licenciasVencidas = users.where((u) {
+      final lic = up.licenciaForUser(u);
+      return lic != null && licenseStateFor(lic) == LicenseState.expired;
+    }).length;
 
     final roles = users
         .map((u) => u.rol.trim())
@@ -206,7 +233,13 @@ class _UsersTabState extends State<UsersTab> {
         _buildHeader(users.length, activos),
         if (users.isNotEmpty) ...[
           const SizedBox(height: 12),
-          _buildStatsRow(users.length, activos, inactivos),
+          _buildStatsRow(
+            users.length,
+            activos,
+            inactivos,
+            conductoresActivos,
+            licenciasVencidas,
+          ),
           const SizedBox(height: 12),
           _buildSearchAndFilters(roles),
           if (up.error != null) ...[
@@ -217,6 +250,7 @@ class _UsersTabState extends State<UsersTab> {
         const SizedBox(height: 12),
         Expanded(
           child: _buildBody(
+            dp: dp,
             up: up,
             users: users,
             filtered: filtered,
@@ -229,6 +263,7 @@ class _UsersTabState extends State<UsersTab> {
   }
 
   Widget _buildBody({
+    required DataProvider dp,
     required UsersProvider up,
     required List<SystemUser> users,
     required List<SystemUser> filtered,
@@ -272,10 +307,11 @@ class _UsersTabState extends State<UsersTab> {
           maxCrossAxisExtent: 420,
           mainAxisSpacing: 14,
           crossAxisSpacing: 14,
-          mainAxisExtent: 188,
+          mainAxisExtent: 310,
         ),
         itemCount: filtered.length,
-        itemBuilder: (context, index) => _buildUserCard(filtered[index]),
+        itemBuilder: (context, index) =>
+            _buildUserCard(dp, up, filtered[index]),
       );
     }
 
@@ -283,13 +319,17 @@ class _UsersTabState extends State<UsersTab> {
       padding: const EdgeInsets.only(top: 4, bottom: 88),
       itemCount: filtered.length,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (context, index) => _buildUserCard(filtered[index]),
+      itemBuilder: (context, index) =>
+          _buildUserCard(dp, up, filtered[index]),
     );
   }
 
-  Widget _buildUserCard(SystemUser user) {
+  Widget _buildUserCard(DataProvider dp, UsersProvider up, SystemUser user) {
     return UserCard(
       user: user,
+      cooperativeName: widget.cooperative.name,
+      licencia: up.licenciaForUser(user),
+      driver: _driverFor(dp, user),
       onTap: () => _openDetails(user),
       onEdit: () => _openEdit(user),
       onDelete: () => _confirmDelete(user),
@@ -310,7 +350,13 @@ class _UsersTabState extends State<UsersTab> {
     );
   }
 
-  Widget _buildStatsRow(int total, int activos, int inactivos) {
+  Widget _buildStatsRow(
+    int total,
+    int activos,
+    int inactivos,
+    int conductoresActivos,
+    int licenciasVencidas,
+  ) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -336,6 +382,21 @@ class _UsersTabState extends State<UsersTab> {
           color: Colors.red.shade700,
           background: Colors.red.shade50,
         ),
+        _buildStatChip(
+          icon: Icons.directions_bus_rounded,
+          label: 'Conductores activos',
+          value: conductoresActivos,
+          color: Colors.orange.shade800,
+          background: Colors.orange.shade50,
+        ),
+        if (licenciasVencidas > 0)
+          _buildStatChip(
+            icon: Icons.error_rounded,
+            label: 'Licencias vencidas',
+            value: licenciasVencidas,
+            color: Colors.red.shade800,
+            background: Colors.red.shade50,
+          ),
       ],
     );
   }

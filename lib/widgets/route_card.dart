@@ -7,6 +7,7 @@ class RouteCard extends StatelessWidget {
   final TransportRoute route;
   final int unitCount;
   final List<TransportUnit> assignedUnits;
+  final String? cooperativeName;
   final VoidCallback onTap;
   final VoidCallback? onEdit;
 
@@ -15,6 +16,7 @@ class RouteCard extends StatelessWidget {
     required this.route,
     required this.unitCount,
     required this.assignedUnits,
+    this.cooperativeName,
     required this.onTap,
     this.onEdit,
   });
@@ -23,6 +25,13 @@ class RouteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final int stopsCount =
         route.stops.isNotEmpty ? route.stops.length : route.paradas.length;
+    final origin = route.stops.isNotEmpty
+        ? route.stops.first.name
+        : route.origin.trim();
+    final destination = route.stops.length > 1
+        ? route.stops.last.name
+        : route.destination.trim();
+    final coop = (cooperativeName ?? '').trim();
 
     return Card(
       elevation: 0,
@@ -75,7 +84,10 @@ class RouteCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -85,7 +97,7 @@ class RouteCard extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
-                                route.id,
+                                'Ruta ${route.id}',
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -93,17 +105,18 @@ class RouteCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (route.fare > 0) ...[
-                              const SizedBox(width: 6),
-                              Text(
-                                '•  Bs. ${route.fare}',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.green.shade800,
-                                ),
+                            Text(
+                              route.fare > 0
+                                  ? 'Tarifa: Bs. ${route.fare}'
+                                  : 'Tarifa no definida',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: route.fare > 0
+                                    ? Colors.green.shade800
+                                    : Colors.grey.shade500,
                               ),
-                            ],
+                            ),
                           ],
                         ),
                       ],
@@ -124,6 +137,84 @@ class RouteCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (origin.isNotEmpty || destination.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(Icons.location_on_rounded,
+                        size: 15, color: Colors.green.shade700),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        origin.isNotEmpty ? origin : 'No definido',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade800,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(Icons.arrow_forward_rounded,
+                          size: 14, color: Colors.grey.shade500),
+                    ),
+                    Icon(Icons.flag_rounded,
+                        size: 15, color: Colors.red.shade700),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        destination.isNotEmpty
+                            ? destination
+                            : 'Mismo origen',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade800,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (route.description.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  route.description.trim(),
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.grey.shade600,
+                    height: 1.3,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (coop.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.business_outlined,
+                        size: 14, color: Colors.grey.shade500),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        coop,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          color: Colors.grey.shade600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               // Badges limpios: Cantidad de Unidades y Cantidad de Paradas
               Row(

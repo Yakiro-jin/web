@@ -5,6 +5,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/route.dart';
 import '../../providers/data_provider.dart';
+import '../../providers/users_provider.dart';
+import '../../utils/formatters.dart';
 import '../../utils/responsive.dart';
 import '../../widgets/transport_unit_card.dart';
 import '../units/transport_unit_form_screen.dart';
@@ -239,6 +241,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final destName = stops.length > 1
         ? stops.last.name
         : (currentRoute.destination.isNotEmpty ? currentRoute.destination : 'Mismo origen / circular');
+    final coopName =
+        context.read<DataProvider>().getCooperativeName(currentRoute.cooperativeId);
 
     return Card(
       margin: const EdgeInsets.all(16),
@@ -332,6 +336,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               'Total de Paradas',
               '${stops.length} ${stops.length == 1 ? "parada" : "paradas"}',
               Colors.orange.shade700,
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12.0),
+              child: Divider(),
+            ),
+            _buildDetailItem(
+              Icons.business_outlined,
+              'Cooperativa',
+              coopName.isNotEmpty ? coopName : 'No especificada',
+              Colors.blue.shade700,
             ),
           ],
         ),
@@ -572,9 +586,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   Widget _buildUnitsTab(BuildContext context) {
-    return Consumer<DataProvider>(
-      builder: (context, dataProvider, child) {
+    return Consumer2<DataProvider, UsersProvider>(
+      builder: (context, dataProvider, usersProvider, child) {
         final units = dataProvider.getUnitsByRoute(widget.route.id);
+        final coop = dataProvider.getCooperativeName(widget.route.cooperativeId);
+        final coopUsers = usersProvider.usersForCooperative(
+          widget.route.cooperativeId,
+          cooperativeName: coop,
+        );
+
+        String? resolveDriver(String username) {
+          final target = username.trim().toLowerCase();
+          if (target.isEmpty) return null;
+          for (final user in coopUsers) {
+            if (user.username.trim().toLowerCase() == target) {
+              final full = '${user.nombre} ${user.apellido}'.trim();
+              return full.isNotEmpty ? full : user.username;
+            }
+          }
+          return username;
+        }
 
         if (units.isEmpty) {
           return Center(
@@ -603,20 +634,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
           itemBuilder: (context, index) {
             final unit = units[index];
+            final activeViaje = dataProvider.getActiveViajeForUnit(unit.plate);
+            final driverUsername =
+                activeViaje?.usuarioUsername ?? activeViaje?.username ?? '';
+            final driverName = resolveDriver(driverUsername);
+            final routeName = (activeViaje?.rutaNombre ?? '').trim().isNotEmpty
+                ? activeViaje!.rutaNombre!.trim()
+                : widget.route.name;
 
-            return TransportUnitCard(
-              unit: unit,
-              showAssignmentInfo: false,
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => TransportUnitFormScreen(
-                      cooperativeId: widget.route.cooperativeId,
-                      unit: unit,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TransportUnitCard(
+                unit: unit,
+                driverName: driverName,
+                routeName: routeName,
+                cooperativeName: coop,
+                isOnTrip: activeViaje != null,
+                tripStartedAt: activeViaje?.fechaInicio,
+                lastPositionAt: dataProvider.lastViajesUpdate,
+                lastPositionText: activeViaje != null
+                    ? formatCoordinates(
+                        activeViaje.lactitud, activeViaje.longitud)
+                    : null,
+                showAssignmentInfo: true,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => TransportUnitFormScreen(
+                        cooperativeId: widget.route.cooperativeId,
+                        unit: unit,
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             );
           },
         );

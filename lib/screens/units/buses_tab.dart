@@ -6,6 +6,7 @@ import '../../models/transport_unit.dart';
 import '../../models/viaje.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
+import '../../utils/formatters.dart';
 import '../../utils/responsive.dart';
 import '../../widgets/section_header_card.dart';
 import '../../widgets/transport_unit_card.dart';
@@ -95,11 +96,10 @@ class _BusesTabState extends State<BusesTab> {
 
   List<_BusEntry> _buildEntries(DataProvider dp, List<TransportUnit> units) {
     return units.map((unit) {
-      final viaje = dp.getViajeByVehiculo(unit.plate);
-      final activeViaje =
-          viaje != null && viaje.fechaFinal == null ? viaje : null;
+      final activeViaje = dp.getActiveViajeForUnit(unit.plate);
       return _BusEntry(
         unit: unit,
+        activeViaje: activeViaje,
         driverName: _resolveDriverName(dp, activeViaje),
         routeName: _resolveRouteName(dp, activeViaje),
         isOnTrip: activeViaje != null,
@@ -482,11 +482,18 @@ class _BusesTabState extends State<BusesTab> {
   }
 
   Widget _buildUnitCard(DataProvider dp, _BusEntry entry) {
+    final activeViaje = entry.activeViaje;
     return TransportUnitCard(
       unit: entry.unit,
       driverName: entry.driverName,
       routeName: entry.routeName,
+      cooperativeName: widget.cooperative.name,
       isOnTrip: entry.isOnTrip,
+      tripStartedAt: activeViaje?.fechaInicio,
+      lastPositionAt: dp.lastViajesUpdate,
+      lastPositionText: activeViaje != null
+          ? formatCoordinates(activeViaje.lactitud, activeViaje.longitud)
+          : null,
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute(
@@ -508,7 +515,7 @@ class _BusesTabState extends State<BusesTab> {
         maxCrossAxisExtent: 440,
         mainAxisSpacing: 16,
         crossAxisSpacing: 16,
-        mainAxisExtent: 176,
+        mainAxisExtent: 290,
       ),
       itemCount: entries.length,
       itemBuilder: (context, index) => _buildUnitCard(dp, entries[index]),
@@ -527,12 +534,14 @@ class _BusesTabState extends State<BusesTab> {
 
 class _BusEntry {
   final TransportUnit unit;
+  final Viaje? activeViaje;
   final String? driverName;
   final String? routeName;
   final bool isOnTrip;
 
   _BusEntry({
     required this.unit,
+    this.activeViaje,
     required this.driverName,
     required this.routeName,
     required this.isOnTrip,

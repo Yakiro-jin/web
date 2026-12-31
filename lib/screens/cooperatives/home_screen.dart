@@ -5,11 +5,13 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/cooperative.dart';
 import '../../models/route.dart';
+import '../../models/transport_unit.dart';
 import '../../models/viaje.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
+import '../../utils/formatters.dart';
 import '../../utils/responsive.dart';
 import '../../widgets/route_card.dart';
 import '../../widgets/section_header_card.dart';
@@ -219,6 +221,7 @@ class _HomeScreenState extends State<HomeScreen>
       BuildContext context, DataProvider dataProvider) {
     if (!context.read<AuthProvider>().isSuperadmin) return;
     final cooperatives = dataProvider.cooperatives;
+    final usersProvider = context.read<UsersProvider>();
 
     showDialog(
       context: context,
@@ -244,8 +247,29 @@ class _HomeScreenState extends State<HomeScreen>
               itemBuilder: (context, index) {
                 final coop = cooperatives[index];
                 final isSelected = coop.id == _selectedCooperativeId;
+                final rif = formatRif(coop.id);
+                final units = dataProvider
+                    .getUnitsByCooperative(coop.id)
+                    .length;
+                final coopUsers = usersProvider.usersForCooperative(
+                  coop.id,
+                  cooperativeName: coop.name,
+                );
+                final drivers = coopUsers
+                    .where((u) => u.rol.trim().toLowerCase() == 'conductor')
+                    .length;
+                final activeTrips = dataProvider
+                    .activeViajesForCooperative(coop.id)
+                    .length;
+                final details = <String>[
+                  if (rif.isNotEmpty) 'RIF $rif',
+                  if (coop.location.trim().isNotEmpty) coop.location.trim(),
+                  if (coop.schedule.trim().isNotEmpty) coop.schedule.trim(),
+                ].join(' · ');
 
                 return ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                   leading: CircleAvatar(
                     backgroundColor: isSelected
                         ? Colors.green.shade100
@@ -261,8 +285,39 @@ class _HomeScreenState extends State<HomeScreen>
                     coop.name,
                     style: GoogleFonts.poppins(
                       fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.normal,
+                          isSelected ? FontWeight.bold : FontWeight.w500,
                     ),
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (details.isNotEmpty)
+                        Text(
+                          details,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            color: Colors.grey.shade600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        children: [
+                          _buildMiniCount(Icons.directions_bus_rounded,
+                              '$units buses', Colors.orange.shade800),
+                          _buildMiniCount(Icons.person_outline_rounded,
+                              '$drivers conductores', Colors.indigo.shade700),
+                          _buildMiniCount(Icons.people_alt_rounded,
+                              '${coopUsers.length} usuarios',
+                              Colors.teal.shade800),
+                          _buildMiniCount(Icons.navigation_rounded,
+                              '$activeTrips en viaje', Colors.blue.shade700),
+                        ],
+                      ),
+                    ],
                   ),
                   trailing: isSelected
                       ? const Icon(Icons.check_circle, color: Colors.green)
@@ -293,6 +348,316 @@ class _HomeScreenState extends State<HomeScreen>
               child: const Text('Cerrar'),
             ),
           ],
+        );
+      },
+    );
+  }
+
+  Widget _buildMiniCount(IconData icon, String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12, color: color),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: GoogleFonts.poppins(
+            fontSize: 10.5,
+            color: color,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Diálogo informativo con los datos completos y conteos de la cooperativa.
+  void _showCooperativeDetailsDialog(
+      BuildContext context, Cooperative cooperative) {
+    final dp = context.read<DataProvider>();
+    final up = context.read<UsersProvider>();
+    final isSuperadmin = context.read<AuthProvider>().isSuperadmin;
+
+    final units = dp.getUnitsByCooperative(cooperative.id).length;
+    final coopUsers = up.usersForCooperative(
+      cooperative.id,
+      cooperativeName: cooperative.name,
+    );
+    final usersCount = coopUsers.length;
+    final driversCount = coopUsers
+        .where((u) => u.rol.trim().toLowerCase() == 'conductor')
+        .length;
+    final coopTrips = dp.activeViajesForCooperative(cooperative.id).length;
+    final activeTrips = (cooperative.id == _selectedCooperativeId &&
+            dp.viajesActivos.length > coopTrips)
+        ? dp.viajesActivos.length
+        : coopTrips;
+    final routesCount = dp.getRoutesByCooperative(cooperative.id).length;
+    final rif = formatRif(cooperative.id);
+
+    Widget infoRow(IconData icon, String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 17, color: Colors.grey.shade500),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 96,
+              child: Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF1A1F2B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget statBox(String label, int value, IconData icon, Color color) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(height: 4),
+              Text(
+                '$value',
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 10.5,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final isMobile = MediaQuery.sizeOf(ctx).width <= 600;
+        return Dialog(
+          insetPadding: responsiveDialogInset(ctx),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: responsiveDialogHeight(ctx, desktopMax: 620),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 8, 18),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF1A1F2B), Color(0xFF2C3550)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.business_rounded,
+                          color: Colors.white, size: 26),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              cooperative.name,
+                              style: GoogleFonts.poppins(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              'Información de la cooperativa',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      isMobile ? 16 : 22,
+                      16,
+                      isMobile ? 16 : 22,
+                      8,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        infoRow(Icons.badge_outlined, 'RIF',
+                            rif.isNotEmpty ? rif : 'No registrado'),
+                        infoRow(
+                            Icons.description_outlined,
+                            'Descripción',
+                            cooperative.description.trim().isNotEmpty
+                                ? cooperative.description.trim()
+                                : 'Sin descripción'),
+                        infoRow(
+                            Icons.location_on_outlined,
+                            'Ubicación',
+                            cooperative.location.trim().isNotEmpty
+                                ? cooperative.location.trim()
+                                : 'No registrada'),
+                        infoRow(
+                            Icons.schedule_rounded,
+                            'Horario',
+                            cooperative.schedule.trim().isNotEmpty
+                                ? cooperative.schedule.trim()
+                                : 'No registrado'),
+                        infoRow(
+                            Icons.event_outlined,
+                            'Creada',
+                            formatDate(cooperative.createdAt)),
+                        const SizedBox(height: 14),
+                        Text(
+                          'RESUMEN',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            statBox('Rutas', routesCount, Icons.route_rounded,
+                                Colors.teal.shade700),
+                            const SizedBox(width: 8),
+                            statBox('Unidades', units,
+                                Icons.directions_bus_rounded,
+                                Colors.orange.shade800),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            statBox('Conductores', driversCount,
+                                Icons.person_outline_rounded,
+                                Colors.indigo.shade700),
+                            const SizedBox(width: 8),
+                            statBox('Usuarios', usersCount,
+                                Icons.people_alt_rounded,
+                                Colors.green.shade700),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            statBox('Viajes activos', activeTrips,
+                                Icons.navigation_rounded,
+                                Colors.blue.shade700),
+                            const SizedBox(width: 8),
+                            const Expanded(child: SizedBox.shrink()),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    isMobile ? 16 : 22,
+                    8,
+                    isMobile ? 16 : 22,
+                    16,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (isSuperadmin)
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) => CooperativeFormScreen(
+                                  cooperative: cooperative,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: const Text('Editar'),
+                        ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1A1F2B),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Text('Cerrar',
+                            style: GoogleFonts.poppins(
+                                fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -592,6 +957,12 @@ class _HomeScreenState extends State<HomeScreen>
                         style: GoogleFonts.poppins(color: Colors.white)),
                   ),
                 IconButton(
+                  icon: const Icon(Icons.info_outline_rounded),
+                  tooltip: 'Información de la cooperativa',
+                  onPressed: () =>
+                      _showCooperativeDetailsDialog(context, activeCooperative),
+                ),
+                IconButton(
                   icon: const Icon(Icons.logout_rounded),
                   tooltip: 'Cerrar Sesión',
                   onPressed: () => context.read<AuthProvider>().logout(),
@@ -710,7 +1081,9 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: const Icon(Icons.more_vert),
                 tooltip: 'Opciones',
                 onSelected: (value) {
-                  if (value == 'change') {
+                  if (value == 'info') {
+                    _showCooperativeDetailsDialog(context, activeCooperative);
+                  } else if (value == 'change') {
                     _showCooperativeSelectionDialog(context, dataProvider);
                   } else if (value == 'add') {
                     Navigator.of(context).push(
@@ -732,6 +1105,16 @@ class _HomeScreenState extends State<HomeScreen>
                   }
                 },
                 itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: 'info',
+                    child: Row(
+                      children: [
+                        Icon(Icons.info_outline_rounded),
+                        SizedBox(width: 8),
+                        Text('Información de la cooperativa'),
+                      ],
+                    ),
+                  ),
                   if (isSuperadmin) ...[
                     const PopupMenuItem(
                       value: 'change',
@@ -1119,7 +1502,7 @@ class _HomeScreenState extends State<HomeScreen>
           maxCrossAxisExtent: 460,
           mainAxisSpacing: 14,
           crossAxisSpacing: 14,
-          mainAxisExtent: 150, // Altura fija para mostrar nombre + badges
+          mainAxisExtent: 250,
         ),
         itemCount: routes.length,
         padding: const EdgeInsets.all(16),
@@ -1131,6 +1514,7 @@ class _HomeScreenState extends State<HomeScreen>
             route: route,
             unitCount: unitCount,
             assignedUnits: routeUnits,
+            cooperativeName: cooperative.name,
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1168,6 +1552,7 @@ class _HomeScreenState extends State<HomeScreen>
           route: route,
           unitCount: unitCount,
           assignedUnits: routeUnits,
+          cooperativeName: cooperative.name,
           onTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(
@@ -1278,12 +1663,50 @@ class _HomeScreenState extends State<HomeScreen>
   void _showViajeBottomSheet(
     BuildContext context,
     Viaje viaje,
-    TransportRoute? ruta,
-  ) {
-    final rutaNombre = viaje.rutaNombre ?? ruta?.name ?? viaje.idRuta;
-    final placaBus = viaje.vehiculoPlaca ?? viaje.idVehiculo;
-    final conductor = viaje.usuarioUsername ?? 'No registrado';
-    final inicio = viaje.fechaInicio.toLocal().toString().substring(0, 16);
+    TransportRoute? ruta, {
+    Cooperative? cooperative,
+  }) {
+    final dp = context.read<DataProvider>();
+    final up = context.read<UsersProvider>();
+    final rutaNombre = (viaje.rutaNombre ?? ruta?.name ?? '').trim();
+    final rutaId = (viaje.rutaNumero ?? viaje.idRuta).trim();
+    final rutaLabel = rutaNombre.isNotEmpty
+        ? '$rutaNombre${rutaId.isNotEmpty ? " (#$rutaId)" : ""}'
+        : (rutaId.isNotEmpty ? 'Ruta #$rutaId' : 'Sin asignar');
+    final placaBus = (viaje.vehiculoPlaca ?? viaje.idVehiculo).trim();
+    final username = (viaje.usuarioUsername ?? viaje.username).trim();
+    String conductor = username.isNotEmpty ? username : 'No registrado';
+    if (username.isNotEmpty && cooperative != null) {
+      final users = up.usersForCooperative(
+        cooperative.id,
+        cooperativeName: cooperative.name,
+      );
+      for (final u in users) {
+        if (u.username.trim().toLowerCase() == username.toLowerCase()) {
+          final full = '${u.nombre} ${u.apellido}'.trim();
+          if (full.isNotEmpty) conductor = '$full (@${u.username})';
+          break;
+        }
+      }
+    }
+    TransportUnit? unit;
+    for (final u in dp.units) {
+      if (u.plate.trim().toUpperCase() == placaBus.toUpperCase() ||
+          u.id.trim().toUpperCase() == placaBus.toUpperCase()) {
+        unit = u;
+        break;
+      }
+    }
+    final busDetails = [
+      if (unit != null && unit.model.trim().isNotEmpty) unit.model.trim(),
+      if (unit != null && unit.color.trim().isNotEmpty) unit.color.trim(),
+      if (unit != null && unit.yearOfManufacture.trim().isNotEmpty)
+        unit.yearOfManufacture.trim(),
+    ].join(' · ');
+    final coopName = (cooperative?.name ?? '').trim();
+    final inicio = formatDateTime(viaje.fechaInicio);
+    final duracion = (viaje.fechaFinal ?? DateTime.now())
+        .difference(viaje.fechaInicio);
     final lat = viaje.lactitud.toStringAsFixed(6);
     final lng = viaje.longitud.toStringAsFixed(6);
 
@@ -1389,11 +1812,24 @@ class _HomeScreenState extends State<HomeScreen>
               const Divider(height: 1),
               const SizedBox(height: 16),
               // Detalles
-              _buildDetailRow(Icons.route_outlined, 'Ruta',
-                  rutaNombre.isNotEmpty ? rutaNombre : 'Sin asignar'),
+              _buildDetailRow(Icons.route_outlined, 'Ruta', rutaLabel),
               _buildDetailRow(Icons.person_outline, 'Conductor', conductor),
+              if (coopName.isNotEmpty)
+                _buildDetailRow(
+                    Icons.business_outlined, 'Cooperativa', coopName),
               _buildDetailRow(
                   Icons.access_time_outlined, 'Inicio de viaje', inicio),
+              _buildDetailRow(Icons.timer_outlined, 'Duración',
+                  formatDuration(duracion)),
+              if (busDetails.isNotEmpty)
+                _buildDetailRow(
+                    Icons.directions_bus_outlined, 'Bus', busDetails),
+              _buildDetailRow(
+                  Icons.warning_amber_rounded,
+                  'Incidencia',
+                  viaje.incidenciaId != null
+                      ? '#${viaje.incidenciaId}'
+                      : 'Sin incidencia'),
               _buildDetailRow(Icons.location_on_outlined, 'Latitud', lat),
               _buildDetailRow(Icons.location_on_outlined, 'Longitud', lng),
               const SizedBox(height: 20),
@@ -1481,13 +1917,69 @@ class _HomeScreenState extends State<HomeScreen>
         ? dataProvider.viajesActivos
         : dataProvider.getViajesActivos();
 
-    // Filtrar por ruta seleccionada si corresponde.
-    final viajesMostrados = _selectedFilterRouteId == null
-        ? viajesActivos
-        : viajesActivos.where((v) {
-            final targetRuta = v.idRuta.isNotEmpty ? v.idRuta : v.rutaNumero;
-            return targetRuta == _selectedFilterRouteId;
-          }).toList();
+    // Filtrar por ruta seleccionada si corresponde y ordenar por inicio reciente.
+    // Se copia la lista porque el provider puede exponer listas inmutables.
+    final viajesMostrados = (_selectedFilterRouteId == null
+            ? List<Viaje>.of(viajesActivos)
+            : viajesActivos.where((v) {
+                final targetRuta =
+                    v.idRuta.isNotEmpty ? v.idRuta : v.rutaNumero;
+                return targetRuta == _selectedFilterRouteId;
+              }).toList())
+      ..sort((a, b) => b.fechaInicio.compareTo(a.fechaInicio));
+
+    // --- KPIs y alertas derivados de los datos existentes ---
+    final usersProvider = context.watch<UsersProvider>();
+    final units = dataProvider.getUnitsByCooperative(cooperative.id);
+    final coopUsers = usersProvider.usersForCooperative(
+      cooperative.id,
+      cooperativeName: cooperative.name,
+    );
+
+    final unitPlates = units
+        .map((u) => u.plate.trim().toUpperCase())
+        .where((p) => p.isNotEmpty)
+        .toSet();
+    final activePlates = viajesActivos
+        .map((v) => (v.vehiculoPlaca ?? v.idVehiculo).trim().toUpperCase())
+        .where((p) => p.isNotEmpty)
+        .toSet();
+    final busesEnViaje = unitPlates.isEmpty
+        ? activePlates.length
+        : unitPlates.intersection(activePlates).length;
+    final busesDisponibles = units.isEmpty
+        ? 0
+        : (units.length > busesEnViaje ? units.length - busesEnViaje : 0);
+    final conductoresActivos = coopUsers
+        .where((u) =>
+            u.status && u.rol.trim().toLowerCase() == 'conductor')
+        .length;
+    final licenciasVencidas = coopUsers.where((u) {
+      final lic = usersProvider.licenciaForUser(u);
+      return lic != null && licenseStateFor(lic) == LicenseState.expired;
+    }).length;
+    final busesSinAsignacion = units.where((u) {
+      if (activePlates.contains(u.plate.trim().toUpperCase())) return false;
+      return (u.routeId ?? '').trim().isEmpty ||
+          (u.driverId ?? '').trim().isEmpty;
+    }).length;
+    const prolongedThreshold = Duration(hours: 8);
+    final viajesProlongados = viajesActivos
+        .where((v) =>
+            DateTime.now().difference(v.fechaInicio) > prolongedThreshold)
+        .length;
+
+    String resolveConductor(String rawUsername) {
+      final target = rawUsername.trim().toLowerCase();
+      if (target.isEmpty) return 'Sin conductor';
+      for (final user in coopUsers) {
+        if (user.username.trim().toLowerCase() == target) {
+          final full = '${user.nombre} ${user.apellido}'.trim();
+          return full.isNotEmpty ? full : user.username;
+        }
+      }
+      return rawUsername.trim();
+    }
 
     // Marcadores: buses en viaje activo con coordenadas reales del viaje
     final markers = viajesMostrados.map((viaje) {
@@ -1505,7 +1997,12 @@ class _HomeScreenState extends State<HomeScreen>
         width: 48,
         height: 48,
         child: GestureDetector(
-          onTap: () => _showViajeBottomSheet(context, viaje, unitRoute),
+          onTap: () => _showViajeBottomSheet(
+            context,
+            viaje,
+            unitRoute,
+            cooperative: cooperative,
+          ),
           child: Container(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -1561,42 +2058,75 @@ class _HomeScreenState extends State<HomeScreen>
         LayoutBuilder(
           builder: (context, headerConstraints) {
             final stackedHeader = headerConstraints.maxWidth < 560;
+            final gpsUpdate = dataProvider.lastViajesUpdate;
             final titleAndBadge = Expanded(
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: Text(
-                      'Monitoreo de Unidades',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF1A1F2B),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Monitoreo de Unidades',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF1A1F2B),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      // Badge: buses en viaje activo
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: viajesMostrados.isNotEmpty
+                              ? Colors.orange.shade100
+                              : Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${viajesMostrados.length} en viaje',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: viajesMostrados.isNotEmpty
+                                ? Colors.orange.shade800
+                                : Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  // Badge: buses en viaje activo
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: viajesMostrados.isNotEmpty
-                          ? Colors.orange.shade100
-                          : Colors.grey.shade100,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${viajesMostrados.length} en viaje',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: viajesMostrados.isNotEmpty
-                            ? Colors.orange.shade800
-                            : Colors.grey.shade600,
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.gps_fixed_rounded,
+                        size: 12,
+                        color: gpsUpdate != null
+                            ? Colors.green.shade600
+                            : Colors.grey.shade400,
                       ),
-                    ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          gpsUpdate != null
+                              ? 'GPS actualizado ${formatTime(gpsUpdate)} (${formatRelativeTime(gpsUpdate)})'
+                              : 'GPS sin actualizar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 10.5,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1682,7 +2212,46 @@ class _HomeScreenState extends State<HomeScreen>
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        _buildKpiRow([
+          _KpiData(Icons.navigation_rounded, '$busesEnViaje',
+              'Buses en viaje', Colors.blue.shade700, Colors.blue.shade50),
+          _KpiData(Icons.check_circle_rounded, '$busesDisponibles',
+              'Disponibles', Colors.green.shade700, Colors.green.shade50),
+          _KpiData(Icons.commute_rounded, '${viajesActivos.length}',
+              'Viajes activos', Colors.orange.shade800, Colors.orange.shade50),
+          _KpiData(Icons.route_rounded, '${routes.length}', 'Rutas',
+              Colors.teal.shade700, Colors.teal.shade50),
+          _KpiData(Icons.person_rounded, '$conductoresActivos',
+              'Conductores activos', Colors.indigo.shade700, Colors.indigo.shade50),
+        ]),
+        const SizedBox(height: 8),
+        _buildAlertsRow([
+          if (licenciasVencidas > 0)
+            _AlertData(
+              Icons.error_rounded,
+              '$licenciasVencidas ${licenciasVencidas == 1 ? "licencia vencida" : "licencias vencidas"}',
+              Colors.red.shade700,
+              Colors.red.shade50,
+            ),
+          if (busesSinAsignacion > 0)
+            _AlertData(
+              Icons.warning_amber_rounded,
+              '$busesSinAsignacion ${busesSinAsignacion == 1 ? "bus sin ruta o conductor" : "buses sin ruta o conductor"}',
+              Colors.amber.shade800,
+              Colors.amber.shade50,
+            ),
+          if (viajesProlongados > 0)
+            _AlertData(
+              Icons.timer_rounded,
+              '$viajesProlongados ${viajesProlongados == 1 ? "viaje prolongado (+8 h)" : "viajes prolongados (+8 h)"}',
+              Colors.deepOrange.shade700,
+              Colors.deepOrange.shade50,
+            ),
+        ], hasAlerts: licenciasVencidas > 0 ||
+            busesSinAsignacion > 0 ||
+            viajesProlongados > 0),
+        const SizedBox(height: 10),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -1745,6 +2314,12 @@ class _HomeScreenState extends State<HomeScreen>
                                   final rName = viaje.rutaNombre ??
                                       r?.name ??
                                       'Ruta #${viaje.idRuta}';
+                                  final conductor = resolveConductor(
+                                      viaje.usuarioUsername ?? viaje.username);
+                                  final duracion = DateTime.now()
+                                      .difference(viaje.fechaInicio);
+                                  final esProlongado =
+                                      duracion > prolongedThreshold;
 
                                   final isFocused =
                                       _mapCenterOverride != null &&
@@ -1780,21 +2355,50 @@ class _HomeScreenState extends State<HomeScreen>
                                         color: const Color(0xFF1A1F2B),
                                       ),
                                     ),
-                                    subtitle: Text(
-                                      rName,
-                                      style:
-                                          GoogleFonts.poppins(fontSize: 11),
-                                      overflow: TextOverflow.ellipsis,
+                                    subtitle: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          rName,
+                                          style: GoogleFonts.poppins(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w500),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Text(
+                                          '$conductor · ${formatDuration(duracion)}',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 10.5,
+                                            color: esProlongado
+                                                ? Colors.deepOrange.shade700
+                                                : Colors.grey.shade600,
+                                            fontWeight: esProlongado
+                                                ? FontWeight.w600
+                                                : FontWeight.normal,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
                                     ),
-                                    trailing: const Icon(Icons.gps_fixed,
-                                        size: 16, color: Colors.grey),
+                                    trailing: Icon(
+                                      esProlongado
+                                          ? Icons.timer_rounded
+                                          : Icons.gps_fixed,
+                                      size: 16,
+                                      color: esProlongado
+                                          ? Colors.deepOrange.shade600
+                                          : Colors.grey,
+                                    ),
                                     onTap: () {
                                       setState(() {
                                         _mapCenterOverride = LatLng(
                                             viaje.lactitud, viaje.longitud);
                                       });
                                       _showViajeBottomSheet(
-                                          context, viaje, r);
+                                          context, viaje, r,
+                                          cooperative: cooperative);
                                     },
                                   );
                                 },
@@ -1894,6 +2498,138 @@ class _HomeScreenState extends State<HomeScreen>
       ],
     );
   }
+
+  Widget _buildKpiRow(List<_KpiData> items) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: items[i].background,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(items[i].icon, size: 16, color: items[i].color),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        items[i].value,
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF1A1F2B),
+                          height: 1.1,
+                        ),
+                      ),
+                      Text(
+                        items[i].label,
+                        style: GoogleFonts.poppins(
+                          fontSize: 10.5,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAlertsRow(List<_AlertData> alerts, {required bool hasAlerts}) {
+    if (!hasAlerts) {
+      return Row(
+        children: [
+          Icon(Icons.verified_rounded, size: 15, color: Colors.green.shade600),
+          const SizedBox(width: 6),
+          Text(
+            'Sin alertas operativas',
+            style: GoogleFonts.poppins(
+              fontSize: 11.5,
+              color: Colors.green.shade700,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < alerts.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: alerts[i].background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: alerts[i].color.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(alerts[i].icon, size: 14, color: alerts[i].color),
+                  const SizedBox(width: 5),
+                  Text(
+                    alerts[i].label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: alerts[i].color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _KpiData {
+  final IconData icon;
+  final String value;
+  final String label;
+  final Color color;
+  final Color background;
+
+  const _KpiData(this.icon, this.value, this.label, this.color,
+      this.background);
+}
+
+class _AlertData {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color background;
+
+  const _AlertData(this.icon, this.label, this.color, this.background);
 }
 
 /// Widget reutilizable que muestra un mapa interactivo con marcadores.

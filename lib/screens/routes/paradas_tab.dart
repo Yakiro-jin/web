@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import '../../models/punto_control.dart';
 import '../../providers/data_provider.dart';
+import '../../utils/formatters.dart';
 import '../../utils/responsive.dart';
 import '../../widgets/section_header_card.dart';
 import 'parada_form_dialog.dart';
@@ -44,6 +46,38 @@ class _ParadasTabState extends State<ParadasTab> {
   void dispose() {
     _mapController.dispose();
     super.dispose();
+  }
+
+  static const LatLng _referenceCenter = LatLng(11.0333, -63.8617);
+
+  double _distanceFromReference(PuntoControl punto) {
+    return const Distance().as(
+      LengthUnit.Meter,
+      _referenceCenter,
+      LatLng(punto.lactitud, punto.longitud),
+    );
+  }
+
+  Future<void> _copyCoordinates(
+      BuildContext context, PuntoControl punto) async {
+    await Clipboard.setData(
+      ClipboardData(
+        text: formatCoordinates(punto.lactitud, punto.longitud),
+      ),
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Coordenadas de "${punto.nombre}" copiadas'),
+        backgroundColor: Colors.green.shade700,
+      ),
+    );
+  }
+
+  String _routeNamesFor(DataProvider dp, PuntoControl punto) {
+    final routes = dp.getRoutesForParada(punto.id, punto.nombre);
+    if (routes.isEmpty) return 'Sin rutas asignadas';
+    return routes.map((r) => r.name).join(', ');
   }
 
   List<PuntoControl> _getFilteredPuntos(List<PuntoControl> puntos) {
@@ -355,7 +389,7 @@ class _ParadasTabState extends State<ParadasTab> {
                         // Lista a la izquierda
                         Expanded(
                           flex: 5,
-                          child: _buildPuntosList(puntos),
+                          child: _buildPuntosList(dp, puntos),
                         ),
                         const SizedBox(width: 12),
                         // Mapa a la derecha
@@ -374,7 +408,7 @@ class _ParadasTabState extends State<ParadasTab> {
                         ),
                         const SizedBox(height: 12),
                         Expanded(
-                          child: _buildPuntosList(puntos),
+                          child: _buildPuntosList(dp, puntos),
                         ),
                       ],
                     ),
@@ -383,7 +417,7 @@ class _ParadasTabState extends State<ParadasTab> {
     );
   }
 
-  Widget _buildPuntosList(List<PuntoControl> puntos) {
+  Widget _buildPuntosList(DataProvider dp, List<PuntoControl> puntos) {
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
@@ -454,9 +488,43 @@ class _ParadasTabState extends State<ParadasTab> {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    'Lat: ${punto.lactitud.toStringAsFixed(4)}, Lng: ${punto.longitud.toStringAsFixed(4)}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontFamily: 'monospace'),
+                  Row(
+                    children: [
+                      Icon(Icons.route_outlined, size: 14, color: Colors.green.shade700),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          _routeNamesFor(dp, punto),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.green.shade800,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${formatCoordinates(punto.lactitud, punto.longitud)} · a ${formatDistance(_distanceFromReference(punto))} de La Asunción',
+                          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500, fontFamily: 'monospace'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => _copyCoordinates(context, punto),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(Icons.copy_rounded,
+                              size: 14, color: Colors.deepPurple.shade400),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -466,10 +534,23 @@ class _ParadasTabState extends State<ParadasTab> {
                 });
                 _mapController.move(LatLng(punto.lactitud, punto.longitud), 15.0);
               },
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                tooltip: 'Eliminar parada',
-                onPressed: () => _showDeleteWarningDialog(context, punto),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.copy_rounded,
+                        color: Colors.deepPurple.shade300, size: 19),
+                    tooltip: 'Copiar coordenadas',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _copyCoordinates(context, punto),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                    tooltip: 'Eliminar parada',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _showDeleteWarningDialog(context, punto),
+                  ),
+                ],
               ),
             );
           },
@@ -525,6 +606,7 @@ class _ParadasTabState extends State<ParadasTab> {
                     ],
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(Icons.pin_drop, color: Colors.deepPurple.shade700, size: 22),
                       const SizedBox(width: 8),
@@ -536,17 +618,71 @@ class _ParadasTabState extends State<ParadasTab> {
                             Text(
                               _selectedPunto!.nombre,
                               style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 13),
-                            ),
-                            Text(
-                              _selectedPunto!.ubicacion,
-                              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                            ),
+                            if (_selectedPunto!.ubicacion.trim().isNotEmpty)
+                              Text(
+                                _selectedPunto!.ubicacion,
+                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            if (_selectedPunto!.descripcion.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectedPunto!.descripcion,
+                                style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            const SizedBox(height: 4),
+                            Text(
+                              _routeNamesFor(
+                                  context.read<DataProvider>(), _selectedPunto!),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: Colors.green.shade800,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${formatCoordinates(_selectedPunto!.lactitud, _selectedPunto!.longitud)} · a ${formatDistance(_distanceFromReference(_selectedPunto!))} de La Asunción',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.grey.shade600,
+                                      fontFamily: 'monospace',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                InkWell(
+                                  onTap: () =>
+                                      _copyCoordinates(context, _selectedPunto!),
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(3),
+                                    child: Icon(Icons.copy_rounded,
+                                        size: 15,
+                                        color: Colors.deepPurple.shade400),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.close, size: 18),
+                        visualDensity: VisualDensity.compact,
                         onPressed: () => setState(() => _selectedPunto = null),
                       ),
                     ],

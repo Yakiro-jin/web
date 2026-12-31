@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/transport_unit.dart';
+import '../utils/formatters.dart';
 
 /// Tarjeta que resume la información de una unidad de transporte (bus).
 /// Muestra la placa, modelo, color, año, estado (en viaje/disponible),
@@ -9,6 +10,10 @@ class TransportUnitCard extends StatelessWidget {
   final TransportUnit unit;
   final String? driverName;
   final String? routeName;
+  final String? cooperativeName;
+  final DateTime? tripStartedAt;
+  final DateTime? lastPositionAt;
+  final String? lastPositionText;
   final bool isOnTrip;
   final bool showAssignmentInfo;
   final VoidCallback onTap;
@@ -19,6 +24,10 @@ class TransportUnitCard extends StatelessWidget {
     required this.unit,
     this.driverName,
     this.routeName,
+    this.cooperativeName,
+    this.tripStartedAt,
+    this.lastPositionAt,
+    this.lastPositionText,
     this.isOnTrip = false,
     this.showAssignmentInfo = true,
     required this.onTap,
@@ -46,6 +55,8 @@ class TransportUnitCard extends StatelessWidget {
 
     final hasRoute = (routeName ?? '').trim().isNotEmpty;
     final hasDriver = (driverName ?? '').trim().isNotEmpty;
+    final missingAssignment = !hasRoute || !hasDriver;
+    final coop = (cooperativeName ?? '').trim();
 
     return Card(
       elevation: 0,
@@ -110,6 +121,31 @@ class TransportUnitCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (showAssignmentInfo &&
+                      !isOnTrip &&
+                      missingAssignment) ...[
+                    Tooltip(
+                      message: !hasDriver && !hasRoute
+                          ? 'Sin conductor ni ruta asignados'
+                          : (!hasDriver
+                              ? 'Sin conductor asignado'
+                              : 'Sin ruta asignada'),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.amber.shade300),
+                        ),
+                        child: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 15,
+                          color: Colors.amber.shade800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   _buildStatusBadge(),
                   if (onDelete != null)
                     IconButton(
@@ -143,7 +179,72 @@ class TransportUnitCard extends StatelessWidget {
                   missing: !hasDriver,
                   color: hasDriver ? Colors.grey.shade800 : Colors.red.shade400,
                 ),
+                if (isOnTrip && tripStartedAt != null) ...[
+                  const SizedBox(height: 6),
+                  _buildInfoRow(
+                    icon: Icons.timer_outlined,
+                    label:
+                        'En viaje: ${formatDuration(DateTime.now().difference(tripStartedAt!))}',
+                    missing: false,
+                    color: Colors.blue.shade700,
+                  ),
+                ],
+                if (isOnTrip && (lastPositionText ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  _buildInfoRow(
+                    icon: Icons.gps_fixed_rounded,
+                    label: lastPositionAt != null
+                        ? '$lastPositionText · ${formatRelativeTime(lastPositionAt)}'
+                        : lastPositionText!,
+                    missing: false,
+                    color: Colors.grey.shade700,
+                  ),
+                ],
               ],
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (coop.isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.business_outlined,
+                            size: 13, color: Colors.grey.shade500),
+                        const SizedBox(width: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180),
+                          child: Text(
+                            coop,
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: Colors.grey.shade600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.event_outlined,
+                          size: 13, color: Colors.grey.shade500),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Registrado: ${formatDate(unit.createdAt)}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ],
           ),
         ),

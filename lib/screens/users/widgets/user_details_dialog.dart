@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../models/driver.dart';
+import '../../../models/licencia.dart';
 import '../../../models/system_user.dart';
+import '../../../utils/formatters.dart';
 import '../../../utils/responsive.dart';
 import 'user_style.dart';
 
@@ -12,12 +15,16 @@ Future<bool?> showUserDetailsDialog(
   BuildContext context, {
   required SystemUser user,
   String? cooperativeName,
+  Licencia? licencia,
+  Driver? driver,
 }) {
   return showDialog<bool>(
     context: context,
     builder: (ctx) => _UserDetailsDialog(
       user: user,
       cooperativeName: cooperativeName,
+      licencia: licencia,
+      driver: driver,
     ),
   );
 }
@@ -25,10 +32,14 @@ Future<bool?> showUserDetailsDialog(
 class _UserDetailsDialog extends StatelessWidget {
   final SystemUser user;
   final String? cooperativeName;
+  final Licencia? licencia;
+  final Driver? driver;
 
   const _UserDetailsDialog({
     required this.user,
     this.cooperativeName,
+    this.licencia,
+    this.driver,
   });
 
   @override
@@ -40,6 +51,10 @@ class _UserDetailsDialog extends StatelessWidget {
     final cooperativa = (cooperativeName ?? '').trim().isNotEmpty
         ? cooperativeName!.trim()
         : user.cooperativaId.trim();
+    final isConductor = user.rol.trim().toLowerCase() == 'conductor';
+    final licenseStyle = licenseStateStyle(licencia);
+    final telefono = (driver?.phone ?? '').trim();
+    final edad = driver?.age ?? 0;
 
     final isMobile = MediaQuery.sizeOf(context).width <= 600;
     return Dialog(
@@ -154,6 +169,13 @@ class _UserDetailsDialog extends StatelessWidget {
                               ? Colors.green.shade50
                               : Colors.red.shade50,
                         ),
+                        if (cooperativa.isNotEmpty)
+                          UserBadge(
+                            label: cooperativa,
+                            icon: Icons.business_rounded,
+                            foreground: Colors.blue.shade700,
+                            background: Colors.blue.shade50,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -194,6 +216,20 @@ class _UserDetailsDialog extends StatelessWidget {
                         cooperativa.isNotEmpty
                             ? cooperativa
                             : 'No especificada'),
+                    _buildDetailRow(
+                        Icons.phone_outlined,
+                        'Teléfono',
+                        telefono.isNotEmpty ? telefono : 'No registrado'),
+                    _buildDetailRow(
+                        Icons.cake_outlined,
+                        'Edad',
+                        edad > 0 ? formatAge(edad) : 'No registrada'),
+                    if (isConductor || licencia != null) ...[
+                      const SizedBox(height: 16),
+                      _buildSectionTitle('LICENCIA DE CONDUCIR'),
+                      const SizedBox(height: 8),
+                      _buildLicenseCard(licenseStyle),
+                    ],
                   ],
                 ),
               ),
@@ -241,6 +277,68 @@ class _UserDetailsDialog extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildLicenseCard(UserRoleStyle style) {
+    final stateLabel = licenseStateLabel(licencia);
+    final hasLicense = licencia != null;
+    final expiry = hasLicense ? parseFlexibleDate(licencia!.fechav) : null;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: style.background.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: style.foreground.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(style.icon, size: 18, color: style.foreground),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hasLicense ? 'Licencia registrada' : 'Sin licencia registrada',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF1A1F2B),
+                  ),
+                ),
+              ),
+              UserBadge(
+                label: stateLabel,
+                icon: style.icon,
+                foreground: style.foreground,
+                background: style.background,
+              ),
+            ],
+          ),
+          if (hasLicense) ...[
+            const SizedBox(height: 8),
+            _buildDetailRow(
+                Icons.badge_outlined,
+                'Número',
+                licencia!.licencia.trim().isNotEmpty
+                    ? licencia!.licencia.trim()
+                    : 'No registrado'),
+            _buildDetailRow(
+                Icons.category_outlined,
+                'Tipo',
+                licencia!.tipoLicencia.trim().isNotEmpty
+                    ? licencia!.tipoLicencia.trim()
+                    : 'No registrado'),
+            _buildDetailRow(
+                Icons.event_outlined,
+                'Vencimiento',
+                expiry != null ? formatDate(expiry) : 'No registrado'),
+          ],
+        ],
       ),
     );
   }

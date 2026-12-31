@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/cooperative.dart';
 import '../models/driver.dart';
+import '../models/licencia.dart';
 import '../models/system_user.dart';
 import '../services/api_service.dart';
 
@@ -15,6 +16,7 @@ import '../services/api_service.dart';
 /// eliminación. Respeta los endpoints y payloads actuales del backend.
 class UsersProvider with ChangeNotifier {
   static const String _cacheKey = 'system_users';
+  static const String _licenciasCacheKey = 'licencias_cache';
 
   /// Roles conocidos por username para aquellos casos en los que el backend no
   /// los devuelve en los endpoints de consulta. Las claves se comparan en
@@ -24,6 +26,7 @@ class UsersProvider with ChangeNotifier {
   List<SystemUser> _users = [];
   List<Cooperative> _cooperatives = [];
   List<Driver> _drivers = [];
+  List<Licencia> _licencias = [];
 
   bool _isLoading = false;
   bool _hasLoaded = false;
@@ -31,9 +34,27 @@ class UsersProvider with ChangeNotifier {
   Future<void>? _refreshFuture;
 
   List<SystemUser> get users => List.unmodifiable(_users);
+  List<Licencia> get licencias => List.unmodifiable(_licencias);
   bool get isLoading => _isLoading;
   bool get hasLoaded => _hasLoaded;
   String? get error => _error;
+
+  /// Licencia asociada a un username (comparación sin distinguir mayúsculas).
+  Licencia? licenciaForUser(SystemUser user) {
+    final target = user.username.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    for (final licencia in _licencias) {
+      if (licencia.username.trim().toLowerCase() == target) return licencia;
+    }
+    return null;
+  }
+
+  /// Recarga solo el listado de licencias (útil tras crear/editar un
+  /// conductor) sin volver a consultar todos los usuarios.
+  Future<void> refreshLicencias() async {
+    await _loadLicencias();
+    notifyListeners();
+  }
 
   /// Recarga los usuarios desde el API.
   ///
@@ -66,6 +87,7 @@ class UsersProvider with ChangeNotifier {
 
     try {
       final baseUsers = await _fetchBaseUsers();
+      await _loadLicencias();
       final enriched = await _enrich(baseUsers);
       _users = enriched;
       _hasLoaded = true;
@@ -387,6 +409,55 @@ class UsersProvider with ChangeNotifier {
       enriched.add(user);
     }
     return enriched;
+  }
+
+  /// Carga las licencias desde el API; ante un fallo conserva las previas o
+  /// recupera la última copia en caché local.
+  Future<void> _loadLicencias() async {
+    try {
+      final fetched = await ApiService.getLicencias();
+      _licencias = fetched;
+      await _saveLicenciasCache();
+    } catch (e) {
+      debugPrint('UsersProvider: error al cargar licencias: $e');
+      if (_licencias.isEmpty) {
+        _licencias = await _loadLicenciasCache();
+      }
+    }
+  }
+
+  Future<List<Licencia>> _loadLicenciasCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_licenciasCacheKey) ?? '[]';
+      final List<dynamic> list = jsonDecode(raw);
+      return list
+          .whereType<Map>()
+          .map((json) => Licencia.fromJson(Map<String, dynamic>.from(json)))
+          .toList();
+    } catch (e) {
+      debugPrint('UsersProvider: error al leer caché de licencias: $e');
+      return [];
+    }
+  }
+
+  Future<void> _saveLicenciasCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _licenciasCacheKey,
+        jsonEncode(_licencias
+            .map((l) => {
+                  'licencia': l.licencia,
+                  'fechav': l.fechav,
+                  'tipo_licencia': l.tipoLicencia,
+                  'username': l.username,
+                })
+            .toList()),
+      );
+    } catch (e) {
+      debugPrint('UsersProvider: error al guardar caché de licencias: $e');
+    }
   }
 
   Future<List<SystemUser>> _loadCache() async {

@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../models/driver.dart';
+import '../../../models/licencia.dart';
 import '../../../models/system_user.dart';
+import '../../../utils/formatters.dart';
 import 'user_style.dart';
 
 /// Tarjeta que resume la información de un usuario del sistema.
 class UserCard extends StatelessWidget {
   final SystemUser user;
+  final String? cooperativeName;
+  final Licencia? licencia;
+  final Driver? driver;
   final VoidCallback onTap;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -14,10 +20,16 @@ class UserCard extends StatelessWidget {
   const UserCard({
     super.key,
     required this.user,
+    this.cooperativeName,
+    this.licencia,
+    this.driver,
     required this.onTap,
     required this.onEdit,
     required this.onDelete,
   });
+
+  bool get _isConductor =>
+      user.rol.trim().toLowerCase() == 'conductor';
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +37,9 @@ class UserCard extends StatelessWidget {
     final roleLabel = user.rol.trim().isEmpty ? 'Sin rol' : user.rol.trim();
     final cedula = user.cedula.trim();
     final correo = user.correo.trim();
+    final coop = (cooperativeName ?? '').trim();
+    final telefono = (driver?.phone ?? '').trim();
+    final edad = driver?.age ?? 0;
 
     return Card(
       elevation: 0,
@@ -150,6 +165,17 @@ class UserCard extends StatelessWidget {
                     foreground: roleStyle.foreground,
                     background: roleStyle.background,
                   ),
+                  if (coop.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: UserBadge(
+                        label: coop,
+                        icon: Icons.business_rounded,
+                        foreground: Colors.blue.shade700,
+                        background: Colors.blue.shade50,
+                      ),
+                    ),
+                  ],
                   const Spacer(),
                   if (cedula.isNotEmpty)
                     Flexible(
@@ -188,9 +214,107 @@ class UserCard extends StatelessWidget {
                 text: cedula.isNotEmpty ? 'Cédula: $cedula' : 'Sin cédula registrada',
                 muted: cedula.isEmpty,
               ),
+              if (telefono.isNotEmpty || edad > 0) ...[
+                const SizedBox(height: 4),
+                _buildInfoRow(
+                  icon: Icons.phone_outlined,
+                  text: [
+                    if (telefono.isNotEmpty) telefono,
+                    if (edad > 0) formatAge(edad),
+                  ].join(' · '),
+                ),
+              ],
+              if (_isConductor) ...[
+                const SizedBox(height: 8),
+                _buildLicenseBlock(),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildLicenseBlock() {
+    final style = licenseStateStyle(licencia);
+    final stateLabel = licenseStateLabel(licencia);
+    final hasLicense = licencia != null;
+
+    final details = <String>[];
+    if (hasLicense) {
+      final numero = licencia!.licencia.trim();
+      final tipo = licencia!.tipoLicencia.trim();
+      final expiry = parseFlexibleDate(licencia!.fechav);
+      if (numero.isNotEmpty) details.add('N.º $numero');
+      if (tipo.isNotEmpty) details.add('Tipo $tipo');
+      details.add(
+        expiry != null
+            ? 'Vence ${formatDate(expiry)}'
+            : 'Sin vencimiento',
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: style.background.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: style.foreground.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(style.icon, size: 16, color: style.foreground),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Licencia de conducir',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      stateLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: style.foreground,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  hasLicense
+                      ? details.join(' · ')
+                      : 'Sin licencia registrada',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    color: hasLicense
+                        ? const Color(0xFF1A1F2B)
+                        : Colors.grey.shade500,
+                    fontStyle: hasLicense
+                        ? FontStyle.normal
+                        : FontStyle.italic,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

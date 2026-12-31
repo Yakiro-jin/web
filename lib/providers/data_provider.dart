@@ -21,6 +21,7 @@ class DataProvider with ChangeNotifier {
   List<PuntoControl> _puntosControl = [];
   bool _isLoading = false;
   Timer? _viajesPollingTimer;
+  DateTime? _lastViajesUpdate;
 
   List<Cooperative> get cooperatives => _cooperatives;
   List<TransportRoute> get routes => _routes;
@@ -31,6 +32,9 @@ class DataProvider with ChangeNotifier {
   String? get currentCooperativeForViajes => _currentCooperativeForViajes;
   List<PuntoControl> get puntosControl => _puntosControl;
   bool get isLoading => _isLoading;
+  /// Marca de tiempo local de la última respuesta exitosa del polling/API de
+  /// viajes (GPS de unidades activas).
+  DateTime? get lastViajesUpdate => _lastViajesUpdate;
 
   DataProvider() {
     _loadData();
@@ -88,6 +92,7 @@ class DataProvider with ChangeNotifier {
         try {
           _viajesActivos =
               await ApiService.getViajesActivosPorCooperativa(coopParam);
+          _lastViajesUpdate = DateTime.now();
         } catch (e) {
           debugPrint(
               'Error loading viajes activos por cooperativa $coopParam: $e');
@@ -222,6 +227,7 @@ class DataProvider with ChangeNotifier {
       final activos =
           await ApiService.getViajesActivosPorCooperativa(cooperativa);
       _viajesActivos = activos;
+      _lastViajesUpdate = DateTime.now();
 
       // Sincronizar también con _viajes (actualizando o agregando los viajes activos)
       final updatedViajes = List<Viaje>.from(_viajes);
@@ -257,6 +263,7 @@ class DataProvider with ChangeNotifier {
         }),
       );
       _viajes = detailedViajes;
+      _lastViajesUpdate = DateTime.now();
       notifyListeners();
     } catch (e) {
       debugPrint('Error fetching viajes from API: $e');
@@ -1098,6 +1105,66 @@ class DataProvider with ChangeNotifier {
       }
     }
     return byId.values.toList();
+  }
+
+  /// Devuelve el viaje activo (sin fecha final) de una unidad por su placa.
+  Viaje? getActiveViajeForUnit(String placa) {
+    final viaje = getViajeByVehiculo(placa);
+    if (viaje == null || viaje.fechaFinal != null) return null;
+    return viaje;
+  }
+
+  /// Todos los viajes (activos y finalizados) asociados a una cooperativa,
+  /// determinados por las placas de sus unidades o los IDs de sus rutas.
+  List<Viaje> viajesForCooperative(String cooperativeId) {
+    final plates = _units
+        .where((u) => u.cooperativeId == cooperativeId)
+        .map((u) => u.plate.trim().toUpperCase())
+        .toSet();
+    final routes = _routes
+        .where((r) => r.cooperativeId == cooperativeId)
+        .expand((r) => [r.id.trim().toUpperCase()])
+        .toSet();
+
+    final byId = <int, Viaje>{};
+    for (final v in [..._viajes, ..._viajesActivos]) {
+      byId[v.idViaje] = v;
+    }
+
+    return byId.values.where((v) {
+      final plate = (v.vehiculoPlaca ?? v.idVehiculo).trim().toUpperCase();
+      final route = (v.rutaNumero ?? v.idRuta).trim().toUpperCase();
+      return plates.contains(plate) || routes.contains(route);
+    }).toList();
+  }
+
+  /// Viajes activos (sin fecha final) de una cooperativa.
+  List<Viaje> activeViajesForCooperative(String cooperativeId) {
+    return viajesForCooperative(cooperativeId)
+        .where((v) => v.fechaFinal == null)
+        .toList();
+  }
+
+  /// Rutas que utilizan una parada determinada (por nombre o por ID de control).
+  List<TransportRoute> getRoutesForParada(int paradaId, String nombre) {
+    final targetName = nombre.trim().toLowerCase();
+    return _routes.where((route) {
+      if (targetName.isNotEmpty &&
+          route.stops.any((s) => s.name.trim().toLowerCase() == targetName)) {
+        return true;
+      }
+      if (route.stops.any((s) => s.id == paradaId)) return true;
+      // Si la ruta no tiene stops cargados, usar la lista de IDs de paradas.
+      if (route.stops.isEmpty && route.paradas.contains(paradaId)) return true;
+      return false;
+    }).toList();
+  }
+
+  String getCooperativeName(String cooperativeId) {
+    for (final coop in _cooperatives) {
+      if (coop.id == cooperativeId) return coop.name;
+    }
+    return cooperativeId;
   }
 
   /// Devuelve el viaje activo de un vehículo por su placa, si existe.

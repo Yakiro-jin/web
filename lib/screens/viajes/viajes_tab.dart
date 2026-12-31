@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../models/cooperative.dart';
+import '../../models/transport_unit.dart';
 import '../../models/viaje.dart';
 import '../../providers/data_provider.dart';
+import '../../providers/users_provider.dart';
+import '../../utils/formatters.dart';
 import '../../utils/responsive.dart';
 import '../../widgets/section_header_card.dart';
 import 'viaje_create_dialog.dart';
@@ -28,29 +31,18 @@ class _ViajesTabState extends State<ViajesTab> {
   String _selectedStatusFilter = 'Todos'; // 'Todos', 'En curso', 'Finalizados'
 
   List<Viaje> _getCooperativeViajes(DataProvider dp) {
-    final coopPlates = dp
-        .getUnitsByCooperative(widget.cooperative.id)
-        .map((u) => u.plate.toUpperCase())
-        .toSet();
-    final coopRoutes = dp
-        .getRoutesByCooperative(widget.cooperative.id)
-        .map((r) => r.id.toUpperCase())
-        .toSet();
+    final coopViajes = dp.viajesForCooperative(widget.cooperative.id);
 
-    return dp.viajes.where((v) {
-      // 1. Filtrar por cooperativa (vehículo o ruta)
+    return coopViajes.where((v) {
       final vPlate = (v.vehiculoPlaca ?? v.idVehiculo).toUpperCase();
       final vRoute = (v.rutaNumero ?? v.idRuta).toUpperCase();
-      final belongsToCoop = coopPlates.contains(vPlate) || coopRoutes.contains(vRoute);
 
-      if (!belongsToCoop) return false;
-
-      // 2. Filtro por estado
+      // 1. Filtro por estado
       final isEnCurso = v.fechaFinal == null;
       if (_selectedStatusFilter == 'En curso' && !isEnCurso) return false;
       if (_selectedStatusFilter == 'Finalizados' && isEnCurso) return false;
 
-      // 3. Filtro por búsqueda
+      // 2. Filtro por búsqueda
       if (_searchQuery.trim().isNotEmpty) {
         final query = _searchQuery.trim().toLowerCase();
         final matchPlate = vPlate.toLowerCase().contains(query);
@@ -63,7 +55,267 @@ class _ViajesTabState extends State<ViajesTab> {
       }
 
       return true;
-    }).toList();
+    }).toList()
+      ..sort((a, b) => b.fechaInicio.compareTo(a.fechaInicio));
+  }
+
+  TransportUnit? _findUnit(DataProvider dp, Viaje viaje) {
+    final plate = (viaje.vehiculoPlaca ?? viaje.idVehiculo).trim().toUpperCase();
+    if (plate.isEmpty) return null;
+    for (final unit in dp.units) {
+      if (unit.plate.trim().toUpperCase() == plate ||
+          unit.id.trim().toUpperCase() == plate) {
+        return unit;
+      }
+    }
+    return null;
+  }
+
+  String _resolveDriverName(UsersProvider usersProvider, Viaje viaje) {
+    final username =
+        (viaje.usuarioUsername ?? viaje.username).trim();
+    if (username.isEmpty) return 'No asignado';
+    final users = usersProvider.usersForCooperative(
+      widget.cooperative.id,
+      cooperativeName: widget.cooperative.name,
+    );
+    for (final user in users) {
+      if (user.username.trim().toLowerCase() == username.toLowerCase()) {
+        final full = '${user.nombre} ${user.apellido}'.trim();
+        return full.isNotEmpty ? '$full (@${user.username})' : user.username;
+      }
+    }
+    return username;
+  }
+
+  Future<void> _showViajeDetailsDialog(
+      BuildContext context, Viaje viaje) async {
+    final dp = context.read<DataProvider>();
+    final up = context.read<UsersProvider>();
+    final unit = _findUnit(dp, viaje);
+    final placa = (viaje.vehiculoPlaca ?? viaje.idVehiculo).trim();
+    final conductor = _resolveDriverName(up, viaje);
+    final rutaNombre = (viaje.rutaNombre ?? '').trim();
+    final rutaId = (viaje.rutaNumero ?? viaje.idRuta).trim();
+    final isEnCurso = viaje.fechaFinal == null;
+    final duration = (viaje.fechaFinal ?? DateTime.now())
+        .difference(viaje.fechaInicio);
+
+    Widget row(IconData icon, String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 17, color: Colors.grey.shade500),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 110,
+              child: Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF1A1F2B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final isMobile = MediaQuery.sizeOf(ctx).width <= 600;
+        return Dialog(
+          insetPadding: responsiveDialogInset(ctx),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: responsiveDialogHeight(ctx, desktopMax: 620),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 8, 18),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.orange.shade700,
+                        Colors.orange.shade500
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.directions_bus,
+                          color: Colors.white, size: 26),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              placa.isNotEmpty ? placa : 'Sin placa',
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              'Viaje #${viaje.idViaje} · ${isEnCurso ? "En curso" : "Finalizado"}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.9),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      isMobile ? 16 : 22,
+                      16,
+                      isMobile ? 16 : 22,
+                      8,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'DATOS DEL BUS',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                            color: Colors.orange.shade800,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        row(Icons.confirmation_number_outlined, 'Placa',
+                            placa.isNotEmpty ? placa : 'No registrada'),
+                        row(Icons.directions_bus_outlined, 'Modelo',
+                            unit != null && unit.model.trim().isNotEmpty
+                                ? unit.model.trim()
+                                : 'No registrado'),
+                        row(Icons.palette_outlined, 'Color',
+                            unit != null && unit.color.trim().isNotEmpty
+                                ? unit.color.trim()
+                                : 'No registrado'),
+                        row(Icons.event_outlined, 'Año',
+                            unit != null &&
+                                    unit.yearOfManufacture.trim().isNotEmpty
+                                ? unit.yearOfManufacture.trim()
+                                : 'No registrado'),
+                        row(Icons.business_outlined, 'Cooperativa',
+                            widget.cooperative.name),
+                        const SizedBox(height: 12),
+                        Text(
+                          'DATOS DEL VIAJE',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                            color: Colors.orange.shade800,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        row(
+                          Icons.route_outlined,
+                          'Ruta',
+                          rutaNombre.isNotEmpty
+                              ? '$rutaNombre${rutaId.isNotEmpty ? " (#$rutaId)" : ""}'
+                              : (rutaId.isNotEmpty ? '#$rutaId' : 'No asignada'),
+                        ),
+                        row(Icons.person_outline, 'Conductor', conductor),
+                        row(Icons.access_time, 'Inicio',
+                            formatDateTime(viaje.fechaInicio)),
+                        row(Icons.stop_circle_outlined, 'Fin',
+                            isEnCurso
+                                ? 'En curso'
+                                : formatDateTime(viaje.fechaFinal)),
+                        row(Icons.timer_outlined, 'Duración',
+                            formatDuration(duration)),
+                        row(
+                          Icons.location_on_outlined,
+                          'Última posición',
+                          formatCoordinates(viaje.lactitud, viaje.longitud),
+                        ),
+                        row(
+                          Icons.warning_amber_rounded,
+                          'Incidencia',
+                          viaje.incidenciaId != null
+                              ? '#${viaje.incidenciaId}'
+                              : 'Sin incidencia',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    isMobile ? 16 : 22,
+                    8,
+                    isMobile ? 16 : 22,
+                    16,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange.shade700,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: Text('Cerrar',
+                          style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _showFinalizarViajeDialog(
@@ -364,7 +616,7 @@ class _ViajesTabState extends State<ViajesTab> {
                         maxCrossAxisExtent: 520,
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
-                        childAspectRatio: 1.85,
+                        mainAxisExtent: 340,
                       ),
                       itemCount: viajes.length,
                       itemBuilder: (ctx, i) =>
@@ -389,11 +641,18 @@ class _ViajesTabState extends State<ViajesTab> {
     final isEnCurso = viaje.fechaFinal == null;
     final placa = viaje.vehiculoPlaca ?? viaje.idVehiculo;
     final conductor = viaje.usuarioUsername ?? viaje.username;
-    final ruta = viaje.rutaNombre ?? viaje.rutaNumero ?? viaje.idRuta;
-    final fechaInicioStr = viaje.fechaInicio.toLocal().toString().substring(0, 16);
+    final rutaNombre = (viaje.rutaNombre ?? '').trim();
+    final rutaId = (viaje.rutaNumero ?? viaje.idRuta).trim();
+    final ruta = rutaNombre.isNotEmpty
+        ? '$rutaNombre${rutaId.isNotEmpty ? " (#$rutaId)" : ""}'
+        : (rutaId.isNotEmpty ? 'Ruta #$rutaId' : '');
+    final fechaInicioStr = formatDateTime(viaje.fechaInicio);
+    final duration = (viaje.fechaFinal ?? DateTime.now())
+        .difference(viaje.fechaInicio);
 
     return Card(
       elevation: 1,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
@@ -401,7 +660,9 @@ class _ViajesTabState extends State<ViajesTab> {
           width: isEnCurso ? 1.5 : 1.0,
         ),
       ),
-      child: Padding(
+      child: InkWell(
+        onTap: () => _showViajeDetailsDialog(context, viaje),
+        child: Padding(
         padding: const EdgeInsets.all(14.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -478,12 +739,29 @@ class _ViajesTabState extends State<ViajesTab> {
             const SizedBox(height: 4),
             _buildInfoRow(Icons.route_outlined, 'Ruta:', ruta.isNotEmpty ? ruta : 'No asignada'),
             const SizedBox(height: 4),
+            _buildInfoRow(Icons.business_outlined, 'Cooperativa:', widget.cooperative.name),
+            const SizedBox(height: 4),
             _buildInfoRow(Icons.access_time, 'Inicio:', fechaInicioStr),
             const SizedBox(height: 4),
             _buildInfoRow(
+              Icons.timer_outlined,
+              isEnCurso ? 'En curso:' : 'Duración:',
+              formatDuration(duration),
+            ),
+            const SizedBox(height: 4),
+            if (viaje.incidenciaId != null) ...[
+              _buildInfoRow(
+                Icons.warning_amber_rounded,
+                'Incidencia:',
+                '#${viaje.incidenciaId}',
+                color: Colors.red.shade700,
+              ),
+              const SizedBox(height: 4),
+            ],
+            _buildInfoRow(
               Icons.location_on_outlined,
-              'Posición inicial:',
-              'Lat: ${viaje.lactitud.toStringAsFixed(4)}, Lng: ${viaje.longitud.toStringAsFixed(4)}',
+              'Posición:',
+              formatCoordinates(viaje.lactitud, viaje.longitud),
             ),
             if (fillHeight) const Spacer() else const SizedBox(height: 8),
             // Acciones
@@ -515,11 +793,13 @@ class _ViajesTabState extends State<ViajesTab> {
             ),
           ],
         ),
+        ),
       ),
     );
   }
 
-  Widget _buildInfoRow(IconData icon, String label, String value) {
+  Widget _buildInfoRow(IconData icon, String label, String value,
+      {Color? color}) {
     return Row(
       children: [
         Icon(icon, size: 15, color: Colors.grey.shade500),
@@ -532,7 +812,7 @@ class _ViajesTabState extends State<ViajesTab> {
         Expanded(
           child: Text(
             value,
-            style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF1A1F2B)),
+            style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: color ?? const Color(0xFF1A1F2B)),
             overflow: TextOverflow.ellipsis,
           ),
         ),
