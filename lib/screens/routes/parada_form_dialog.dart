@@ -39,8 +39,24 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
-  late final TextEditingController _locationController;
   late final MapController _mapController;
+
+  // Municipios del Estado Nueva Esparta con sus capitales
+  static const List<String> _municipios = [
+    'Antolín del Campo - Plaza de Paraguachí',
+    'Arismendi - La Asunción',
+    'Antonio Díaz - San Juan Bautista',
+    'García - El Valle del Espíritu Santo',
+    'Gómez - Santa Ana',
+    'Maneiro - Pampatar',
+    'Marcano - Juan Griego',
+    'Mariño - Porlamar',
+    'Península de Macanao - Boca de Río',
+    'Tubores - Punta de Piedras',
+    'Villalba - San Pedro de Coche',
+  ];
+  String? _selectedMunicipio;
+  int _formVersion = 0;
 
   // Capital de Nueva Esparta (La Asunción, Margarita, Venezuela) como punto inicial
   static const LatLng _laAsuncionPosition = LatLng(11.0333, -63.8617);
@@ -49,6 +65,7 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
   bool _isLocating = false;
   bool _isSubmitting = false;
   String? _errorMessage;
+  String? _successMessage;
 
   @override
   void initState() {
@@ -59,7 +76,6 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
     }
     _nameController = TextEditingController();
     _descriptionController = TextEditingController();
-    _locationController = TextEditingController();
 
     // Intentar obtener la ubicación actual si no se proveyó una posición previa
     if (widget.initialPosition == null) {
@@ -72,7 +88,6 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
     _mapController.dispose();
     _nameController.dispose();
     _descriptionController.dispose();
-    _locationController.dispose();
     super.dispose();
   }
 
@@ -135,6 +150,7 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
     setState(() {
       _isSubmitting = true;
       _errorMessage = null;
+      _successMessage = null;
     });
 
     try {
@@ -142,19 +158,23 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
       final createdPunto = await dp.addPuntoControl(
         nombre: _nameController.text.trim(),
         descripcion: _descriptionController.text.trim(),
-        ubicacion: _locationController.text.trim(),
+        ubicacion: _selectedMunicipio ?? '',
         lactitud: _selectedPosition.latitude,
         longitud: _selectedPosition.longitude,
       );
 
       if (!mounted) return;
-      Navigator.of(context).pop(createdPunto);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Parada "${createdPunto.nombre}" creada exitosamente'),
-          backgroundColor: Colors.green.shade700,
-        ),
-      );
+      _nameController.clear();
+      _descriptionController.clear();
+      _formKey.currentState?.reset();
+      setState(() {
+        _selectedMunicipio = null;
+        _formVersion++;
+        _isSubmitting = false;
+        _errorMessage = null;
+        _successMessage =
+            'Parada "${createdPunto.nombre}" creada exitosamente. Puedes seguir creando paradas.';
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -221,6 +241,32 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
                 ],
               ),
               const Divider(height: 24),
+
+              if (_successMessage != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline,
+                          color: Colors.green.shade700, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _successMessage!,
+                          style: TextStyle(
+                              color: Colors.green.shade800, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
 
               if (_errorMessage != null) ...[
                 Container(
@@ -361,26 +407,37 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
           ),
           const SizedBox(height: 16),
 
-          // Ubicación descriptiva
+          // Municipio (lista seleccionable)
           Text(
-            'Ubicación (Municipio, Calle, Pueblo, etc.)',
+            'Municipio',
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
           ),
           const SizedBox(height: 6),
-          TextFormField(
-            controller: _locationController,
+          DropdownButtonFormField<String>(
+            key: ValueKey('municipio_$_formVersion'),
+            initialValue: _selectedMunicipio,
+            isExpanded: true,
             decoration: InputDecoration(
-              hintText: 'Ej: Municipio Arismendi / Av. 31 de Julio',
+              hintText: 'Seleccione un municipio',
               prefixIcon: const Icon(Icons.location_city_outlined, size: 20),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'La ubicación descriptiva es obligatoria';
-              }
-              return null;
+            items: _municipios.map((municipio) {
+              return DropdownMenuItem<String>(
+                value: municipio,
+                child: Text(
+                  municipio,
+                  style: const TextStyle(fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }).toList(),
+            onChanged: (value) {
+              setState(() => _selectedMunicipio = value);
             },
+            validator: (value) =>
+                value == null ? 'Seleccione un municipio' : null,
           ),
           const SizedBox(height: 16),
 

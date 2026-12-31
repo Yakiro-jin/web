@@ -10,6 +10,7 @@ class TransportUnitCard extends StatelessWidget {
   final String? driverName;
   final String? routeName;
   final bool isOnTrip;
+  final bool showAssignmentInfo;
   final VoidCallback onTap;
   final VoidCallback? onDelete;
 
@@ -19,6 +20,7 @@ class TransportUnitCard extends StatelessWidget {
     this.driverName,
     this.routeName,
     this.isOnTrip = false,
+    this.showAssignmentInfo = true,
     required this.onTap,
     this.onDelete,
   });
@@ -122,24 +124,26 @@ class TransportUnitCard extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Divider(height: 1, color: Colors.grey.shade200),
-              const SizedBox(height: 10),
-              _buildInfoRow(
-                icon: Icons.route_rounded,
-                label: hasRoute ? routeName!.trim() : 'Sin ruta asignada',
-                missing: !hasRoute,
-                color: hasRoute ? Colors.orange.shade800 : Colors.red.shade400,
-              ),
-              const SizedBox(height: 6),
-              _buildInfoRow(
-                icon: Icons.person_outline_rounded,
-                label: hasDriver
-                    ? driverName!.trim()
-                    : 'Sin conductor asignado',
-                missing: !hasDriver,
-                color: hasDriver ? Colors.grey.shade800 : Colors.red.shade400,
-              ),
+              if (showAssignmentInfo) ...[
+                const SizedBox(height: 12),
+                Divider(height: 1, color: Colors.grey.shade200),
+                const SizedBox(height: 10),
+                _buildInfoRow(
+                  icon: Icons.route_rounded,
+                  label: hasRoute ? routeName!.trim() : 'Sin ruta asignada',
+                  missing: !hasRoute,
+                  color: hasRoute ? Colors.orange.shade800 : Colors.red.shade400,
+                ),
+                const SizedBox(height: 6),
+                _buildInfoRow(
+                  icon: Icons.person_outline_rounded,
+                  label: hasDriver
+                      ? driverName!.trim()
+                      : 'Sin conductor asignado',
+                  missing: !hasDriver,
+                  color: hasDriver ? Colors.grey.shade800 : Colors.red.shade400,
+                ),
+              ],
             ],
           ),
         ),

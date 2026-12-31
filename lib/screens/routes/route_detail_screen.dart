@@ -603,15 +603,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
           itemBuilder: (context, index) {
             final unit = units[index];
-            final matchingDrivers =
-                dataProvider.drivers.where((d) => d.id == unit.driverId);
-            final driverName = matchingDrivers.isNotEmpty
-                ? '${matchingDrivers.first.name} ${matchingDrivers.first.lastName}'
-                : null;
 
             return TransportUnitCard(
               unit: unit,
-              driverName: driverName,
+              showAssignmentInfo: false,
               onTap: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
