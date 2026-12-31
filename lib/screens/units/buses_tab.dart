@@ -6,6 +6,8 @@ import '../../models/transport_unit.dart';
 import '../../models/viaje.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
+import '../../utils/responsive.dart';
+import '../../widgets/section_header_card.dart';
 import '../../widgets/transport_unit_card.dart';
 import 'transport_unit_form_screen.dart';
 
@@ -132,6 +134,7 @@ class _BusesTabState extends State<BusesTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInset(ctx),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
@@ -240,85 +243,16 @@ class _BusesTabState extends State<BusesTab> {
   }
 
   Widget _buildHeader(int total, int onTrip) {
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade200),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade700.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.directions_bus_outlined,
-                color: Colors.orange.shade700,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Buses',
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF1A1F2B),
-                    ),
-                  ),
-                  Text(
-                    total == 0
-                        ? 'Sin buses registrados en la cooperativa'
-                        : '$total ${total == 1 ? 'bus registrado' : 'buses registrados'} · $onTrip en viaje',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey.shade600,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: _isRefreshing ? null : _refresh,
-              icon: _isRefreshing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(
-                'Actualizar',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF1A1F2B),
-                side: BorderSide(color: Colors.grey.shade300),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SectionHeaderCard(
+      title: 'Buses',
+      subtitle: total == 0
+          ? 'Sin buses registrados en la cooperativa'
+          : '$total ${total == 1 ? 'bus registrado' : 'buses registrados'} · $onTrip en viaje',
+      icon: Icons.directions_bus_outlined,
+      color: Colors.orange.shade700,
+      isRefreshing: _isRefreshing,
+      onRefresh: _refresh,
+      refreshTooltip: 'Actualizar buses',
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../models/system_user.dart';
+import '../../../utils/responsive.dart';
 
 /// Diálogo de confirmación para eliminar un usuario del sistema.
 /// Devuelve `true` cuando el usuario confirma la eliminación.
@@ -15,6 +16,7 @@ class DeleteUserDialog extends StatelessWidget {
     final displayName = user.displayName;
 
     return AlertDialog(
+      insetPadding: responsiveDialogInset(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
       contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),

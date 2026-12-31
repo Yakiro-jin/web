@@ -299,12 +299,16 @@ class _CooperativeFormScreenState extends State<CooperativeFormScreen> {
                             // ─── CAMPO: RIF de la Cooperativa ───
                             // Fila que combina un Dropdown para el tipo (J, V, E, G)
                             // y un TextField para los dígitos (12345678-9)
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final stacked = constraints.maxWidth < 320;
+                                return Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  children: [
                                 // Dropdown del prefijo RIF (J = Jurídica, V = Venezolano, etc.)
                                 SizedBox(
-                                  width: 100,
+                                  width: stacked ? double.infinity : 100,
                                   child: DropdownButtonFormField<String>(
                                     initialValue: _selectedRifPrefix,
                                     decoration: InputDecoration(
@@ -354,9 +358,11 @@ class _CooperativeFormScreenState extends State<CooperativeFormScreen> {
                                     }).toList(),
                                   ),
                                 ),
-                                const SizedBox(width: 12),
                                 // Campo de texto para los dígitos del RIF (8 números + guion + 1 dígito)
-                                Expanded(
+                                SizedBox(
+                                  width: stacked
+                                      ? double.infinity
+                                      : constraints.maxWidth - 112,
                                   child: TextFormField(
                                     controller: _rifDigitsController,
                                     enabled:
@@ -407,7 +413,9 @@ class _CooperativeFormScreenState extends State<CooperativeFormScreen> {
                                     },
                                   ),
                                 ),
-                              ],
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 16),
 
@@ -471,10 +479,19 @@ class _CooperativeFormScreenState extends State<CooperativeFormScreen> {
 
                             // ─── CAMPO: Horario (Selectores de Hora Inicio y Fin) ───
                             // Fila con dos botones que abren el picker de hora nativo
-                            Row(
-                              children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final stacked = constraints.maxWidth < 320;
+                                final fieldWidth = stacked
+                                    ? constraints.maxWidth
+                                    : (constraints.maxWidth - 12) / 2;
+                                return Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  children: [
                                 // Botón para seleccionar la hora de INICIO
-                                Expanded(
+                                SizedBox(
+                                  width: fieldWidth,
                                   child: InkWell(
                                     onTap: () => _pickTime(true),
                                     borderRadius: BorderRadius.circular(12),
@@ -514,9 +531,9 @@ class _CooperativeFormScreenState extends State<CooperativeFormScreen> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 12),
                                 // Botón para seleccionar la hora de FIN
-                                Expanded(
+                                SizedBox(
+                                  width: fieldWidth,
                                   child: InkWell(
                                     onTap: () => _pickTime(false),
                                     borderRadius: BorderRadius.circular(12),
@@ -556,7 +573,9 @@ class _CooperativeFormScreenState extends State<CooperativeFormScreen> {
                                     ),
                                   ),
                                 ),
-                              ],
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 16),
 

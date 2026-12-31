@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import '../../models/punto_control.dart';
 import '../../providers/data_provider.dart';
+import '../../utils/responsive.dart';
+import '../../widgets/section_header_card.dart';
 import 'parada_form_dialog.dart';
 
 /// Pestaña o módulo dedicado a la gestión de Paradas (Puntos de Control).
@@ -59,6 +61,7 @@ class _ParadasTabState extends State<ParadasTab> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInset(ctx),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
@@ -217,121 +220,74 @@ class _ParadasTabState extends State<ParadasTab> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Barra superior con título, contador y botón crear
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: Colors.grey.shade200),
+        SectionHeaderCard(
+          title: 'Puntos de Control / Paradas',
+          badgeText: '${puntos.length} registradas',
+          badgeColor: Colors.deepPurple.shade800,
+          subtitle:
+              'Administra las paradas y terminales disponibles para las rutas de transporte',
+          icon: Icons.place_outlined,
+          color: Colors.deepPurple.shade700,
+          isRefreshing: _isLoading,
+          onRefresh: () => _fetchData(),
+          refreshTooltip: 'Actualizar lista',
+          trailing: ElevatedButton.icon(
+            onPressed: () async {
+              final created = await ParadaFormDialog.show(context);
+              if (created != null && mounted) {
+                setState(() {
+                  _selectedPunto = created;
+                });
+                _mapController.move(
+                  LatLng(created.lactitud, created.longitud),
+                  14.0,
+                );
+              }
+            },
+            icon: const Icon(Icons.add_location_alt, size: 18),
+            label: Text(
+              'Nueva Parada',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.deepPurple.shade700,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              elevation: 0,
+            ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.deepPurple.shade50,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(Icons.place_outlined, color: Colors.deepPurple.shade700, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                'Puntos de Control / Paradas',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: const Color(0xFF1A1F2B),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.deepPurple.shade100,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '${puntos.length} registradas',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.deepPurple.shade900,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'Administra las paradas y terminales disponibles para las rutas de transporte',
-                            style: GoogleFonts.poppins(fontSize: 12, color: Colors.grey.shade600),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: _isLoading
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.deepPurple),
-                            )
-                          : const Icon(Icons.refresh_rounded),
-                      tooltip: 'Actualizar lista',
-                      onPressed: _isLoading ? null : () => _fetchData(),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        final created = await ParadaFormDialog.show(context);
-                        if (created != null && mounted) {
-                          setState(() {
-                            _selectedPunto = created;
-                          });
-                          _mapController.move(LatLng(created.lactitud, created.longitud), 14.0);
-                        }
-                      },
-                      icon: const Icon(Icons.add_location_alt, size: 18),
-                      label: Text('Nueva Parada', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.deepPurple.shade700,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                  decoration: InputDecoration(
-                    hintText: 'Buscar parada por nombre, descripción o ubicación...',
-                    hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.grey.shade400),
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.grey.shade200),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: Colors.grey.shade200),
-                    ),
-                  ),
-                ),
-              ],
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          onChanged: (val) => setState(() => _searchQuery = val),
+          decoration: InputDecoration(
+            hintText: 'Buscar parada por nombre, descripción o ubicación...',
+            hintStyle: GoogleFonts.poppins(
+              fontSize: 13,
+              color: Colors.grey.shade400,
+            ),
+            prefixIcon: const Icon(Icons.search, size: 20),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding:
+                const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: Colors.grey.shade300),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: Colors.grey.shade300),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: Colors.deepPurple.shade700,
+                width: 1.5,
+              ),
             ),
           ),
         ),
@@ -412,13 +368,12 @@ class _ParadasTabState extends State<ParadasTab> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          flex: 4,
+                        SizedBox(
+                          height: 210,
                           child: _buildMapSection(center, markers),
                         ),
                         const SizedBox(height: 12),
                         Expanded(
-                          flex: 6,
                           child: _buildPuntosList(puntos),
                         ),
                       ],
@@ -440,6 +395,7 @@ class _ParadasTabState extends State<ParadasTab> {
         borderRadius: BorderRadius.circular(16),
         child: ListView.separated(
           itemCount: puntos.length,
+          padding: const EdgeInsets.only(bottom: 80),
           separatorBuilder: (ctx, i) => const Divider(height: 1),
           itemBuilder: (ctx, i) {
             final punto = puntos[i];

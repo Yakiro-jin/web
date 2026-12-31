@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/route.dart';
 import '../../providers/data_provider.dart';
+import '../../utils/responsive.dart';
 import '../../widgets/transport_unit_card.dart';
 import '../units/transport_unit_form_screen.dart';
 import 'route_form_screen.dart';
@@ -49,6 +50,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       context: context,
       builder: (ctx) {
         return AlertDialog(
+          insetPadding: responsiveDialogInset(ctx),
           title: Text(
             'Asignar Unidad a Ruta',
             style:
@@ -58,7 +60,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           content: SizedBox(
             width: double.maxFinite,
-            child: assignableUnits.isEmpty
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: responsiveDialogHeight(ctx, desktopMax: 460),
+              ),
+              child: assignableUnits.isEmpty
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -110,7 +116,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       );
                     },
                   ),
-          ),
+              ),
+            ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -161,6 +168,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       appBar: AppBar(
         title: Text(
           currentRoute.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
         elevation: 0,
@@ -244,24 +253,32 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.green.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.green.shade200),
-                  ),
-                  child: Text(
-                    'Número: ${currentRoute.id}',
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.green.shade800,
-                      fontSize: 13,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.green.shade200),
+                      ),
+                      child: Text(
+                        'Número: ${currentRoute.id}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green.shade800,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                const Spacer(),
-                if (currentRoute.fare > 0)
+                if (currentRoute.fare > 0) ...[
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
@@ -278,6 +295,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       ),
                     ),
                   ),
+                ],
               ],
             ),
             if (currentRoute.description.isNotEmpty) ...[
@@ -362,12 +380,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Recorrido de la Ruta en Mapa',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade800,
+              Flexible(
+                child: Text(
+                  'Recorrido de la Ruta en Mapa',
+                  style: GoogleFonts.poppins(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade800,
+                  ),
                 ),
               ),
               if (stops.isNotEmpty)
@@ -385,7 +405,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: Container(
-              height: 320,
+              height: MediaQuery.sizeOf(context).width <= 600 ? 220 : 320,
               decoration: BoxDecoration(
                 border: Border.all(color: Colors.grey.shade300),
               ),
@@ -580,7 +600,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
         return ListView.builder(
           itemCount: units.length,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
           itemBuilder: (context, index) {
             final unit = units[index];
             final matchingDrivers =

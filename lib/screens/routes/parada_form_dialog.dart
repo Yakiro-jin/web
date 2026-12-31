@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import '../../models/punto_control.dart';
 import '../../providers/data_provider.dart';
+import '../../utils/responsive.dart';
 
 /// Diálogo o pantalla modal para crear una nueva parada (Punto de Control).
 /// Permite ingresar:
@@ -166,16 +167,18 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width > 800;
+    final isMobile = MediaQuery.sizeOf(context).width <= 600;
 
     return Dialog(
+      insetPadding: responsiveDialogInset(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: isDesktop ? 900 : 500,
-          maxHeight: 700,
+          maxHeight: responsiveDialogHeight(context, desktopMax: 700),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: EdgeInsets.all(isMobile ? 16.0 : 24.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,14 +255,16 @@ class _ParadaFormDialogState extends State<ParadaFormDialog> {
               const SizedBox(height: 16),
 
               // Botones de acción
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   TextButton(
                     onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
                     child: Text('Cancelar', style: GoogleFonts.poppins(color: Colors.grey.shade700)),
                   ),
-                  const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: _isSubmitting ? null : _submit,
                     icon: _isSubmitting

@@ -62,7 +62,9 @@ class _LoginScreenState extends State<LoginScreen> {
   /// necesarios para que el usuario ingrese sus credenciales de manera clara.
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width <= 600;
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -74,38 +76,40 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
         ),
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Card(
-              elevation: 8,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 400),
-                padding: const EdgeInsets.all(32.0),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Icon(
-                        Icons.directions_bus,
-                        size: 64,
-                        color: Colors.blue.shade700,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Administrador de Rutas',
-                        style: GoogleFonts.poppins(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade900,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(isMobile ? 16.0 : 24.0),
+              child: Card(
+                elevation: 8,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Padding(
+                    padding: EdgeInsets.all(isMobile ? 20.0 : 32.0),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Icon(
+                            Icons.directions_bus,
+                            size: isMobile ? 48 : 64,
+                            color: Colors.blue.shade700,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Administrador de Rutas',
+                            style: GoogleFonts.poppins(
+                              fontSize: isMobile ? 21 : 24,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.blue.shade900,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
                       const SizedBox(height: 8),
                       Text(
                         'Gestión de Cooperativas y Transporte',
@@ -204,7 +208,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         textAlign: TextAlign.center,
                       ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

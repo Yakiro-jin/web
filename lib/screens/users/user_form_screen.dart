@@ -532,6 +532,8 @@ class _UserFormScreenState extends State<UserFormScreen> {
               isEditing
                   ? 'Actualiza rol, estado o contraseña de la cuenta'
                   : 'Registra la persona y su cuenta de acceso al sistema',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
                 fontSize: 11,
                 color: Colors.white70,

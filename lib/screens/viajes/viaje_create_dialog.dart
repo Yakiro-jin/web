@@ -8,6 +8,7 @@ import '../../models/transport_unit.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/responsive.dart';
 
 /// Diálogo para la creación de un nuevo viaje.
 /// Obtiene los usuarios de la cooperativa actual a través de /usuarios/Obtener-usuarios-cooperativa/:cooperativa,
@@ -292,12 +293,17 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
         ? _selectedUnit
         : null;
 
+    final isMobile = MediaQuery.sizeOf(context).width <= 600;
     return Dialog(
+      insetPadding: responsiveDialogInset(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 720),
+        constraints: BoxConstraints(
+          maxWidth: 580,
+          maxHeight: responsiveDialogHeight(context, desktopMax: 720),
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: EdgeInsets.all(isMobile ? 16.0 : 24.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -643,14 +649,16 @@ class _ViajeCreateDialogState extends State<ViajeCreateDialog> {
               const SizedBox(height: 16),
 
               // Botones de acción
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   TextButton(
                     onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(false),
                     child: Text('Cancelar', style: GoogleFonts.poppins(color: Colors.grey.shade700)),
                   ),
-                  const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: _isSubmitting ? null : _handleCreateViaje,
                     icon: _isSubmitting

@@ -8,6 +8,7 @@ import '../../models/route.dart';
 import '../../models/punto_control.dart';
 import '../../models/transport_unit.dart';
 import '../../providers/data_provider.dart';
+import '../../utils/responsive.dart';
 
 /// Formulario para crear o editar una ruta de transporte.
 /// Permite definir información básica, seleccionar paradas existentes
@@ -184,6 +185,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
             }).toList();
 
             return AlertDialog(
+              insetPadding: responsiveDialogInset(ctx),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -201,8 +203,8 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                 ],
               ),
               content: SizedBox(
-                width: 500,
-                height: 450,
+                width: double.maxFinite,
+                height: responsiveDialogHeight(ctx, desktopMax: 450),
                 child: Column(
                   children: [
                     TextField(
@@ -420,6 +422,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInset(ctx),
         title: Text('Confirmar eliminación',
             style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
         content: Text(
@@ -461,6 +464,7 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
       context: context,
       builder: (ctx) {
         return AlertDialog(
+          insetPadding: responsiveDialogInset(ctx),
           title: Text(
             'Asignar Unidad a la Ruta',
             style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
@@ -661,28 +665,27 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         _buildSectionTitle(
                             'Paradas de la Ruta (${_selectedPuntos.length})',
                             Icons.location_on),
-                        Row(
-                          children: [
-                            ElevatedButton.icon(
-                              onPressed: _showSelectExistingStopDialog,
-                              icon: const Icon(Icons.playlist_add, size: 18),
-                              label: const Text('Elegir Paradas'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.blue.shade700,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
+                        ElevatedButton.icon(
+                          onPressed: _showSelectExistingStopDialog,
+                          icon: const Icon(Icons.playlist_add, size: 18),
+                          label: const Text('Elegir Paradas'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.blue.shade700,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
                             ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
@@ -696,7 +699,9 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
-                        height: 320,
+                        height: MediaQuery.sizeOf(context).width <= 600
+                            ? 220
+                            : 320,
                         decoration: BoxDecoration(
                           border: Border.all(color: Colors.grey.shade300),
                         ),
@@ -863,89 +868,139 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                               borderRadius: BorderRadius.circular(12),
                               side: BorderSide(color: Colors.grey.shade200),
                             ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: index == 0
-                                    ? Colors.green.shade100
-                                    : (index == _selectedPuntos.length - 1
-                                        ? Colors.red.shade100
-                                        : Colors.orange.shade100),
-                                child: Text('${index + 1}',
-                                    style: TextStyle(
-                                        color: index == 0
-                                            ? Colors.green.shade800
-                                            : (index == _selectedPuntos.length - 1
-                                                ? Colors.red.shade800
-                                                : Colors.orange.shade800),
-                                        fontWeight: FontWeight.bold)),
-                              ),
-                              title: Row(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Text(punto.nombre,
-                                        style: GoogleFonts.poppins(
-                                            fontWeight: FontWeight.w600)),
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 16,
+                                        backgroundColor: index == 0
+                                            ? Colors.green.shade100
+                                            : (index ==
+                                                    _selectedPuntos.length - 1
+                                                ? Colors.red.shade100
+                                                : Colors.orange.shade100),
+                                        child: Text('${index + 1}',
+                                            style: TextStyle(
+                                                fontSize: 13,
+                                                color: index == 0
+                                                    ? Colors.green.shade800
+                                                    : (index ==
+                                                            _selectedPuntos
+                                                                    .length -
+                                                                1
+                                                        ? Colors.red.shade800
+                                                        : Colors.orange
+                                                            .shade800),
+                                                fontWeight: FontWeight.bold)),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(punto.nombre,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow
+                                                          .ellipsis,
+                                                      style: GoogleFonts.poppins(
+                                                          fontWeight:
+                                                              FontWeight.w600)),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.grey.shade100,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            4),
+                                                  ),
+                                                  child: Text(
+                                                    'ID: ${punto.id}',
+                                                    style: TextStyle(
+                                                        fontSize: 11,
+                                                        color:
+                                                            Colors.grey.shade700,
+                                                        fontWeight:
+                                                            FontWeight.w500),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${punto.ubicacion.isNotEmpty ? "${punto.ubicacion} • " : ""}${punto.lactitud.toStringAsFixed(4)}, ${punto.longitud.toStringAsFixed(4)}',
+                                              style:
+                                                  const TextStyle(fontSize: 12),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade100,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      'ID: ${punto.id}',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey.shade700,
-                                          fontWeight: FontWeight.w500),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: Text(
-                                '${punto.ubicacion.isNotEmpty ? "${punto.ubicacion} • " : ""}${punto.lactitud.toStringAsFixed(4)}, ${punto.longitud.toStringAsFixed(4)}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (index > 0)
-                                    IconButton(
-                                      icon: const Icon(Icons.arrow_upward,
-                                          size: 18),
-                                      tooltip: 'Subir',
-                                      onPressed: () {
-                                        setState(() {
-                                          final item =
-                                              _selectedPuntos.removeAt(index);
-                                          _selectedPuntos.insert(
-                                              index - 1, item);
-                                        });
-                                      },
-                                    ),
-                                  if (index < _selectedPuntos.length - 1)
-                                    IconButton(
-                                      icon: const Icon(Icons.arrow_downward,
-                                          size: 18),
-                                      tooltip: 'Bajar',
-                                      onPressed: () {
-                                        setState(() {
-                                          final item =
-                                              _selectedPuntos.removeAt(index);
-                                          _selectedPuntos.insert(
-                                              index + 1, item);
-                                        });
-                                      },
-                                    ),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline,
-                                        color: Colors.red),
-                                    onPressed: () {
-                                      setState(() {
-                                        _selectedPuntos.removeAt(index);
-                                      });
-                                    },
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      if (index > 0)
+                                        IconButton(
+                                          icon: const Icon(Icons.arrow_upward,
+                                              size: 18),
+                                          tooltip: 'Subir',
+                                          visualDensity:
+                                              VisualDensity.compact,
+                                          onPressed: () {
+                                            setState(() {
+                                              final item = _selectedPuntos
+                                                  .removeAt(index);
+                                              _selectedPuntos.insert(
+                                                  index - 1, item);
+                                            });
+                                          },
+                                        ),
+                                      if (index < _selectedPuntos.length - 1)
+                                        IconButton(
+                                          icon: const Icon(
+                                              Icons.arrow_downward,
+                                              size: 18),
+                                          tooltip: 'Bajar',
+                                          visualDensity:
+                                              VisualDensity.compact,
+                                          onPressed: () {
+                                            setState(() {
+                                              final item = _selectedPuntos
+                                                  .removeAt(index);
+                                              _selectedPuntos.insert(
+                                                  index + 1, item);
+                                            });
+                                          },
+                                        ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline,
+                                            color: Colors.red),
+                                        tooltip: 'Eliminar parada',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () {
+                                          setState(() {
+                                            _selectedPuntos.removeAt(index);
+                                          });
+                                        },
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -955,8 +1010,11 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                       ),
                     if (isEditing) ...[
                       const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           _buildSectionTitle('Unidades Asignadas',
                               Icons.directions_bus_outlined),
@@ -1033,6 +1091,8 @@ class _RouteFormScreenState extends State<RouteFormScreen> {
                                       showDialog(
                                         context: context,
                                         builder: (ctx) => AlertDialog(
+                                          insetPadding:
+                                              responsiveDialogInset(ctx),
                                           title: Text('Confirmar desasignación',
                                               style: GoogleFonts.poppins(
                                                   fontWeight: FontWeight.bold)),

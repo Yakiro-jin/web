@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../models/system_user.dart';
+import '../../../utils/responsive.dart';
 import 'user_style.dart';
 
 /// Diálogo con el detalle completo de un usuario del sistema.
@@ -40,12 +41,17 @@ class _UserDetailsDialog extends StatelessWidget {
         ? cooperativeName!.trim()
         : user.cooperativaId.trim();
 
+    final isMobile = MediaQuery.sizeOf(context).width <= 600;
     return Dialog(
+      insetPadding: responsiveDialogInset(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       backgroundColor: Colors.white,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500, maxHeight: 620),
+        constraints: BoxConstraints(
+          maxWidth: 500,
+          maxHeight: responsiveDialogHeight(context, desktopMax: 620),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,11 +123,18 @@ class _UserDetailsDialog extends StatelessWidget {
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+                padding: EdgeInsets.fromLTRB(
+                  isMobile ? 16 : 24,
+                  20,
+                  isMobile ? 16 : 24,
+                  8,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
                         UserBadge(
                           label: roleLabel,
@@ -129,7 +142,6 @@ class _UserDetailsDialog extends StatelessWidget {
                           foreground: roleStyle.foreground,
                           background: roleStyle.background,
                         ),
-                        const SizedBox(width: 8),
                         UserBadge(
                           label: user.status ? 'Activo' : 'Inactivo',
                           icon: user.status
@@ -187,9 +199,17 @@ class _UserDetailsDialog extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              padding: EdgeInsets.fromLTRB(
+                isMobile ? 16 : 24,
+                8,
+                isMobile ? 16 : 24,
+                20,
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(false),
@@ -198,7 +218,6 @@ class _UserDetailsDialog extends StatelessWidget {
                       style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: () => Navigator.of(context).pop(true),
                     style: ElevatedButton.styleFrom(

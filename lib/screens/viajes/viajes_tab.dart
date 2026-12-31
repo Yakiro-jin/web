@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../models/cooperative.dart';
 import '../../models/viaje.dart';
 import '../../providers/data_provider.dart';
+import '../../utils/responsive.dart';
+import '../../widgets/section_header_card.dart';
 import 'viaje_create_dialog.dart';
 
 /// Pestaña que lista los viajes de la cooperativa y permite iniciar nuevos viajes.
@@ -69,6 +71,7 @@ class _ViajesTabState extends State<ViajesTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInset(ctx),
         title: Text(
           'Finalizar Viaje #${viaje.idViaje}',
           style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
@@ -127,6 +130,7 @@ class _ViajesTabState extends State<ViajesTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInset(ctx),
         title: Text(
           'Eliminar Viaje #${viaje.idViaje}',
           style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
@@ -187,147 +191,124 @@ class _ViajesTabState extends State<ViajesTab> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Header card
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: Colors.grey.shade200),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(Icons.commute, color: Colors.orange.shade800, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                'Gestión de Viajes',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: const Color(0xFF1A1F2B),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.orange.shade100,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '${viajes.length} totales',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.orange.shade900,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'Cooperativa: ${widget.cooperative.name}',
-                            style: GoogleFonts.poppins(fontSize: 12, color: Colors.grey.shade600),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.refresh_rounded),
-                      tooltip: 'Actualizar lista',
-                      onPressed: () => dp.refreshViajes(),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        ViajeCreateDialog.show(
-                          context,
-                          cooperative: widget.cooperative,
-                        );
-                      },
-                      icon: const Icon(Icons.add, size: 18),
-                      label: Text('Crear Viaje', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green.shade700,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                // Barra de búsqueda y filtros
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        onChanged: (val) => setState(() => _searchQuery = val),
-                        decoration: InputDecoration(
-                          hintText: 'Buscar por placa, conductor, ruta o ID...',
-                          hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.grey.shade400),
-                          prefixIcon: const Icon(Icons.search, size: 20),
-                          filled: true,
-                          fillColor: Colors.grey.shade50,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: Colors.grey.shade200),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: Colors.grey.shade200),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade50,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.grey.shade200),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _selectedStatusFilter,
-                          items: const [
-                            DropdownMenuItem(value: 'Todos', child: Text('Todos los viajes')),
-                            DropdownMenuItem(value: 'En curso', child: Text('Solo En Curso')),
-                            DropdownMenuItem(value: 'Finalizados', child: Text('Solo Finalizados')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _selectedStatusFilter = val);
-                            }
-                          },
-                          style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey.shade800),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        SectionHeaderCard(
+          title: 'Gestión de Viajes',
+          badgeText: '${viajes.length} totales',
+          badgeColor: Colors.orange.shade800,
+          subtitle: 'Cooperativa: ${widget.cooperative.name}',
+          icon: Icons.commute,
+          color: Colors.orange.shade800,
+          isRefreshing: false,
+          onRefresh: () => dp.refreshViajes(),
+          refreshTooltip: 'Actualizar lista',
+          trailing: ElevatedButton.icon(
+            onPressed: () {
+              ViajeCreateDialog.show(
+                context,
+                cooperative: widget.cooperative,
+              );
+            },
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(
+              'Crear Viaje',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green.shade700,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              elevation: 0,
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        // Barra de búsqueda y filtros
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final stacked = constraints.maxWidth < 440;
+            final searchField = TextField(
+              onChanged: (val) => setState(() => _searchQuery = val),
+              decoration: InputDecoration(
+                hintText: 'Buscar por placa, conductor, ruta o ID...',
+                hintStyle: GoogleFonts.poppins(
+                  fontSize: 13,
+                  color: Colors.grey.shade400,
+                ),
+                prefixIcon: const Icon(Icons.search, size: 20),
+                filled: true,
+                fillColor: Colors.grey.shade50,
+                contentPadding:
+                    const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey.shade200),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.grey.shade200),
+                ),
+              ),
+            );
+            final filterDropdown = Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _selectedStatusFilter,
+                  isExpanded: stacked,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'Todos',
+                      child: Text('Todos los viajes'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'En curso',
+                      child: Text('Solo En Curso'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'Finalizados',
+                      child: Text('Solo Finalizados'),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedStatusFilter = val);
+                    }
+                  },
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: Colors.grey.shade800,
+                  ),
+                ),
+              ),
+            );
+
+            if (stacked) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  searchField,
+                  const SizedBox(height: 8),
+                  filterDropdown,
+                ],
+              );
+            }
+
+            return Row(
+              children: [
+                Expanded(child: searchField),
+                const SizedBox(width: 12),
+                filterDropdown,
+              ],
+            );
+          },
         ),
 
         const SizedBox(height: 12),
@@ -386,18 +367,25 @@ class _ViajesTabState extends State<ViajesTab> {
                         childAspectRatio: 1.85,
                       ),
                       itemCount: viajes.length,
-                      itemBuilder: (ctx, i) => _buildViajeCard(context, viajes[i]),
+                      itemBuilder: (ctx, i) =>
+                          _buildViajeCard(context, viajes[i], fillHeight: true),
                     )
                   : ListView.builder(
+                      padding: const EdgeInsets.only(top: 4, bottom: 88),
                       itemCount: viajes.length,
-                      itemBuilder: (ctx, i) => _buildViajeCard(context, viajes[i]),
+                      itemBuilder: (ctx, i) =>
+                          _buildViajeCard(context, viajes[i]),
                     ),
         ),
       ],
     );
   }
 
-  Widget _buildViajeCard(BuildContext context, Viaje viaje) {
+  Widget _buildViajeCard(
+    BuildContext context,
+    Viaje viaje, {
+    bool fillHeight = false,
+  }) {
     final isEnCurso = viaje.fechaFinal == null;
     final placa = viaje.vehiculoPlaca ?? viaje.idVehiculo;
     final conductor = viaje.usuarioUsername ?? viaje.username;
@@ -497,10 +485,13 @@ class _ViajesTabState extends State<ViajesTab> {
               'Posición inicial:',
               'Lat: ${viaje.lactitud.toStringAsFixed(4)}, Lng: ${viaje.longitud.toStringAsFixed(4)}',
             ),
-            const Spacer(),
+            if (fillHeight) const Spacer() else const SizedBox(height: 8),
             // Acciones
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 if (isEnCurso) ...[
                   OutlinedButton.icon(
@@ -514,7 +505,6 @@ class _ViajesTabState extends State<ViajesTab> {
                       textStyle: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  const SizedBox(width: 8),
                 ],
                 IconButton(
                   icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),

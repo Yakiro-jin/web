@@ -10,7 +10,9 @@ import '../../models/viaje.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/data_provider.dart';
 import '../../providers/users_provider.dart';
+import '../../utils/responsive.dart';
 import '../../widgets/route_card.dart';
+import '../../widgets/section_header_card.dart';
 import '../routes/route_form_screen.dart';
 import '../routes/route_detail_screen.dart';
 import '../users/user_form_screen.dart';
@@ -163,79 +165,14 @@ class _HomeScreenState extends State<HomeScreen>
     required bool isRefreshing,
     required VoidCallback onRefresh,
   }) {
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade200),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF1A1F2B),
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey.shade600,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: isRefreshing ? null : onRefresh,
-              icon: isRefreshing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(
-                'Actualizar',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF1A1F2B),
-                side: BorderSide(color: Colors.grey.shade300),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SectionHeaderCard(
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      color: color,
+      isRefreshing: isRefreshing,
+      onRefresh: onRefresh,
+      refreshTooltip: 'Actualizar rutas',
     );
   }
 
@@ -247,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInset(ctx),
         title: const Text('Confirmar eliminación'),
         content: Text(
             '¿Está seguro de eliminar la cooperativa "${cooperative.name}"? Esto también eliminará todas sus rutas, buses y conductores.'),
@@ -286,6 +224,7 @@ class _HomeScreenState extends State<HomeScreen>
       context: context,
       builder: (ctx) {
         return AlertDialog(
+          insetPadding: responsiveDialogInset(ctx),
           title: Text(
             'Seleccionar Cooperativa',
             style:
@@ -295,7 +234,11 @@ class _HomeScreenState extends State<HomeScreen>
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           content: SizedBox(
             width: double.maxFinite,
-            child: ListView.builder(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: responsiveDialogHeight(ctx, desktopMax: 460),
+              ),
+              child: ListView.builder(
               shrinkWrap: true,
               itemCount: cooperatives.length,
               itemBuilder: (context, index) {
@@ -341,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen>
                   },
                 );
               },
+              ),
             ),
           ),
           actions: [
@@ -494,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
             body: Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24.0),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -733,13 +677,33 @@ class _HomeScreenState extends State<HomeScreen>
 
         return Scaffold(
           backgroundColor: Colors.grey.shade50,
+          resizeToAvoidBottomInset: false,
           appBar: AppBar(
-            title: Text(
-              activeCooperative.name,
-              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _tabTitle(_activeTabIndex),
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 17,
+                  ),
+                ),
+                Text(
+                  activeCooperative.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ],
             ),
+            toolbarHeight: 62,
             elevation: 0,
-            backgroundColor: Colors.green.shade700,
+            backgroundColor: const Color(0xFF1A1F2B),
             foregroundColor: Colors.white,
             actions: [
               PopupMenuButton<String>(
@@ -824,40 +788,268 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
             ],
-            bottom: TabBar(
-              controller: _tabController,
-              indicatorColor: Colors.white,
-              indicatorWeight: 3,
-              labelStyle: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-              tabs: const [
-                Tab(text: 'DASHBOARD', icon: Icon(Icons.dashboard_outlined)),
-                Tab(text: 'RUTAS', icon: Icon(Icons.route_outlined)),
-                Tab(text: 'BUSES', icon: Icon(Icons.directions_bus_outlined)),
-                Tab(text: 'USUARIOS', icon: Icon(Icons.person_outline)),
-                Tab(text: 'VIAJES', icon: Icon(Icons.commute_outlined)),
-                Tab(text: 'PARADAS', icon: Icon(Icons.place_outlined)),
-              ],
-            ),
           ),
-          body: TabBarView(
-            controller: _tabController,
-            children: [
-              _buildDashboardTab(dataProvider, activeCooperative),
-              _buildRoutesTab(dataProvider, activeCooperative),
-              BusesTab(cooperative: activeCooperative),
-              UsersTab(cooperative: activeCooperative),
-              ViajesTab(
-                cooperative: activeCooperative,
-                onSwitchToDashboard: () => _onTabChanged(0),
+          drawer: _buildMobileDrawer(
+            activeCooperative,
+            isSuperadmin: isSuperadmin,
+          ),
+          body: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: IndexedStack(
+                index: _activeTabIndex,
+                children: [
+                  _buildDashboardTab(dataProvider, activeCooperative),
+                  _buildRoutesTab(dataProvider, activeCooperative),
+                  BusesTab(cooperative: activeCooperative),
+                  UsersTab(cooperative: activeCooperative),
+                  ViajesTab(
+                    cooperative: activeCooperative,
+                    onSwitchToDashboard: () => _onTabChanged(0),
+                  ),
+                  const ParadasTab(),
+                ],
               ),
-              const ParadasTab(),
-            ],
+            ),
           ),
           floatingActionButton: _buildFAB(activeCooperative),
         );
       },
+    );
+  }
+
+  static const List<String> _mobileTabTitles = [
+    'Dashboard',
+    'Rutas',
+    'Buses',
+    'Usuarios',
+    'Viajes',
+    'Paradas',
+  ];
+
+  static const List<IconData> _mobileTabIcons = [
+    Icons.dashboard_outlined,
+    Icons.route_outlined,
+    Icons.directions_bus_outlined,
+    Icons.person_outline,
+    Icons.commute_outlined,
+    Icons.place_outlined,
+  ];
+
+  String _tabTitle(int index) {
+    if (index < 0 || index >= _mobileTabTitles.length) return 'Dashboard';
+    return _mobileTabTitles[index];
+  }
+
+  /// Menú lateral móvil con las seis secciones y las acciones de cooperativa.
+  Widget _buildMobileDrawer(
+    Cooperative cooperative, {
+    required bool isSuperadmin,
+  }) {
+    return Drawer(
+      backgroundColor: Colors.white,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 20, 16, 20),
+              decoration: const BoxDecoration(
+                color: Color(0xFF1A1F2B),
+                borderRadius: BorderRadius.only(
+                  bottomRight: Radius.circular(24),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.directions_bus_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Panel Administrativo',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    cooperative.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    cooperative.location,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  for (var i = 0; i < _mobileTabTitles.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: ListTile(
+                        selected: _activeTabIndex == i,
+                        selectedTileColor: Colors.teal.shade50,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        leading: Icon(
+                          _mobileTabIcons[i],
+                          color: _activeTabIndex == i
+                              ? Colors.teal.shade800
+                              : Colors.grey.shade600,
+                        ),
+                        title: Text(
+                          _mobileTabTitles[i],
+                          style: GoogleFonts.poppins(
+                            fontSize: 14,
+                            fontWeight: _activeTabIndex == i
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: _activeTabIndex == i
+                                ? Colors.teal.shade900
+                                : const Color(0xFF1A1F2B),
+                          ),
+                        ),
+                        trailing: _activeTabIndex == i
+                            ? Icon(Icons.chevron_right_rounded,
+                                color: Colors.teal.shade700)
+                            : null,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          _onTabChanged(i);
+                        },
+                      ),
+                    ),
+                  if (isSuperadmin) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 4),
+                      child: Divider(height: 1),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                      child: Text(
+                        'COOPERATIVA',
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1,
+                          color: Colors.grey.shade500,
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.swap_horiz_rounded),
+                      title: Text(
+                        'Cambiar cooperativa',
+                        style: GoogleFonts.poppins(fontSize: 14),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        _showCooperativeSelectionDialog(
+                          context,
+                          context.read<DataProvider>(),
+                        );
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.add_business_rounded),
+                      title: Text(
+                        'Nueva cooperativa',
+                        style: GoogleFonts.poppins(fontSize: 14),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                const CooperativeFormScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.edit_rounded),
+                      title: Text(
+                        'Editar cooperativa actual',
+                        style: GoogleFonts.poppins(fontSize: 14),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) => CooperativeFormScreen(
+                              cooperative: cooperative,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 8, 20, 4),
+                    child: Divider(height: 1),
+                  ),
+                  ListTile(
+                    leading: Icon(Icons.logout_rounded, color: Colors.red.shade600),
+                    title: Text(
+                      'Cerrar sesión',
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        color: Colors.red.shade600,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      context.read<AuthProvider>().logout();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -965,8 +1157,8 @@ class _HomeScreenState extends State<HomeScreen>
 
     return ListView.separated(
       itemCount: routes.length,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      padding: const EdgeInsets.only(top: 4, bottom: 88),
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final route = routes[index];
         final unitCount = dataProvider.getUnitCountForRoute(route.id);
@@ -1100,13 +1292,16 @@ class _HomeScreenState extends State<HomeScreen>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Container(
+        return SafeArea(
+          top: false,
+          child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1220,6 +1415,8 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ],
+          ),
+          ),
           ),
         );
       },
@@ -1361,90 +1558,129 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: Colors.grey.shade200),
-          ),
-          child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-            child: Row(
-              children: [
-                Text(
-                  'Monitoreo de Unidades',
-                  style: GoogleFonts.poppins(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1A1F2B),
+        LayoutBuilder(
+          builder: (context, headerConstraints) {
+            final stackedHeader = headerConstraints.maxWidth < 560;
+            final titleAndBadge = Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Monitoreo de Unidades',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF1A1F2B),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                // Badge: buses en viaje activo
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: viajesMostrados.isNotEmpty
-                        ? Colors.orange.shade100
-                        : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${viajesMostrados.length} en viaje',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 8),
+                  // Badge: buses en viaje activo
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
                       color: viajesMostrados.isNotEmpty
-                          ? Colors.orange.shade800
-                          : Colors.grey.shade600,
+                          ? Colors.orange.shade100
+                          : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '${viajesMostrados.length} en viaje',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: viajesMostrados.isNotEmpty
+                            ? Colors.orange.shade800
+                            : Colors.grey.shade600,
+                      ),
                     ),
                   ),
+                ],
+              ),
+            );
+            final refreshButton = IconButton(
+              icon: const Icon(Icons.refresh_rounded),
+              tooltip: 'Actualizar viajes',
+              color: Colors.grey.shade600,
+              onPressed: () {
+                dataProvider.fetchViajesActivosPorCooperativa(coopParam);
+                setState(() {
+                  _mapCenterOverride = null;
+                });
+              },
+            );
+            final routeDropdown = DropdownButton<String>(
+              value: _selectedFilterRouteId,
+              isExpanded: stackedHeader,
+              hint: Text('Filtrar por Ruta',
+                  style: GoogleFonts.poppins(fontSize: 14)),
+              underline: const SizedBox(),
+              icon: const Icon(Icons.filter_alt_outlined),
+              style: GoogleFonts.poppins(
+                  color: Colors.grey.shade800, fontSize: 14),
+              items: [
+                const DropdownMenuItem<String>(
+                  value: null,
+                  child: Text('Todas las Rutas'),
                 ),
-                const Spacer(),
-                // Botón refrescar viajes
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded),
-                  tooltip: 'Actualizar viajes',
-                  color: Colors.grey.shade600,
-                  onPressed: () {
-                    dataProvider.fetchViajesActivosPorCooperativa(coopParam);
-                    setState(() {
-                      _mapCenterOverride = null;
-                    });
-                  },
-                ),
-                DropdownButton<String>(
-                  value: _selectedFilterRouteId,
-                  hint: Text('Filtrar por Ruta',
-                      style: GoogleFonts.poppins(fontSize: 14)),
-                  underline: const SizedBox(),
-                  icon: const Icon(Icons.filter_alt_outlined),
-                  style: GoogleFonts.poppins(
-                      color: Colors.grey.shade800, fontSize: 14),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: null,
-                      child: Text('Todas las Rutas'),
+                ...routes.map((r) {
+                  return DropdownMenuItem<String>(
+                    value: r.id,
+                    child: Text(
+                      r.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    ...routes.map((r) {
-                      return DropdownMenuItem<String>(
-                        value: r.id,
-                        child: Text(r.name),
-                      );
-                    }),
-                  ],
-                  onChanged: (val) {
-                    setState(() {
-                      _selectedFilterRouteId = val;
-                      _mapCenterOverride = null;
-                    });
-                  },
-                ),
+                  );
+                }),
               ],
-            ),
-          ),
+              onChanged: (val) {
+                setState(() {
+                  _selectedFilterRouteId = val;
+                  _mapCenterOverride = null;
+                });
+              },
+            );
+
+            return Card(
+              elevation: 0,
+              margin: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: Colors.grey.shade200),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: stackedHeader ? 12.0 : 16.0,
+                  vertical: stackedHeader ? 8.0 : 12.0,
+                ),
+                child: stackedHeader
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              titleAndBadge,
+                              refreshButton,
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          routeDropdown,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          titleAndBadge,
+                          refreshButton,
+                          routeDropdown,
+                        ],
+                      ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 12),
         Expanded(
